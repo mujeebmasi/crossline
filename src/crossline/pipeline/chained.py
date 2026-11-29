@@ -1,0 +1,74 @@
+"""Chained translation: speech-to-text -> translate -> text-to-speech.
+
+One utterance in, translated speech out, with the time each stage took.
+"""
+
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from crossline.providers.base import Speech, SpeechToText, TextToSpeech, Translator
+
+
+@dataclass(frozen=True)
+class Timings:
+    stt_ms: float
+    translate_ms: float
+    tts_ms: float
+
+    @property
+    def total_ms(self) -> float:
+        return self.stt_ms + self.translate_ms + self.tts_ms
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    source_text: str
+    translated_text: str
+    speech: Speech | None  # None when nothing was worth translating
+    timings: Timings
+
+
+def _ms_since(start: float) -> float:
+    return round((time.perf_counter() - start) * 1000, 1)
+
+
+class ChainedPipeline:
+    """Translates one direction of a call (for example Telugu caller -> English agent)."""
+
+    def __init__(
+        self,
+        stt: SpeechToText,
+        translator: Translator,
+        tts: TextToSpeech,
+        source: str,
+        target: str,
+        context_turns: int = 3,
+    ) -> None:
+        self.stt, self.translator, self.tts = stt, translator, tts
+        self.source, self.target = source, target
+        # The last few translations give the translator context ("he", "that order").
+        self._context: deque[str] = deque(maxlen=context_turns)
+
+    async def translate_turn(self, pcm16: bytes, sample_rate: int) -> TurnResult:
+        start = time.perf_counter()
+        transcript = await self.stt.transcribe(pcm16, sample_rate, self.source)
+        stt_ms = _ms_since(start)
+
+        text = transcript.text.strip()
+        if not text:
+            # Breathing or background noise: translating it would invent a sentence.
+            return TurnResult("", "", None, Timings(stt_ms, 0.0, 0.0))
+
+        start = time.perf_counter()
+        translated = await self.translator.translate(
+            text, self.source, self.target, context=list(self._context)
+        )
+        translate_ms = _ms_since(start)
+
+        start = time.perf_counter()
+        speech = await self.tts.synthesize(translated, self.target)
+        tts_ms = _ms_since(start)
+
+        self._context.append(translated)
+        return TurnResult(text, translated, speech, Timings(stt_ms, translate_ms, tts_ms))
