@@ -48,6 +48,21 @@ def sarvam_language(code: str) -> str:
         raise ValueError(f"Sarvam doesn't support language {code!r}") from None
 
 
+_shared_client: "_SarvamClient | None" = None
+
+
+def _client(**settings) -> "_SarvamClient":
+    """One shared HTTP connection pool for all Sarvam providers in this process, so
+    calls reuse a warm connection instead of paying a new handshake each time.
+    Custom settings (tests, other keys or URLs) get their own client."""
+    global _shared_client
+    if settings:
+        return _SarvamClient(**settings)
+    if _shared_client is None:
+        _shared_client = _SarvamClient()
+    return _shared_client
+
+
 class _SarvamClient:
     def __init__(
         self,
@@ -81,24 +96,41 @@ class _SarvamClient:
 
 @register("stt", "sarvam")
 class SarvamSpeechToText(SpeechToText):
+    """Saaras speech-to-text. With mode="translate", Saaras returns English text
+    directly, so the pipeline can skip its separate translation step."""
+
+    mode = "transcribe"
+
     def __init__(self, model: str = "saaras:v4", keyterms: list[str] | None = None, **client):
         self.model, self.keyterms = model, keyterms or []
-        self._client = _SarvamClient(**client)
+        self._client = _client(**client)
 
     async def transcribe(self, pcm16: bytes, sample_rate: int, language: str) -> Transcript:
-        data = {"model": self.model, "language_code": sarvam_language(language)}
+        data = {
+            "model": self.model,
+            "mode": self.mode,
+            "language_code": sarvam_language(language),
+        }
         if self.keyterms:
             data["keyterms"] = self.keyterms[:50]  # Sarvam allows up to 50
         files = {"file": ("audio.wav", pcm16_to_wav(pcm16, sample_rate), "audio/wav")}
         body = await self._client.post("/speech-to-text", data=data, files=files)
-        return Transcript(text=body.get("transcript") or "", language=language)
+        output_language = "en" if self.mode == "translate" else language
+        return Transcript(text=body.get("transcript") or "", language=output_language)
+
+
+@register("stt", "sarvam-translate")
+class SarvamSpeechTranslate(SarvamSpeechToText):
+    """Saaras in translate mode: Indian-language speech in, English text out."""
+
+    mode = "translate"
 
 
 @register("translator", "sarvam")
 class SarvamTranslator(Translator):
     def __init__(self, model: str = "mayura:v1", mode: str = "modern-colloquial", **client):
         self.model, self.mode = model, mode
-        self._client = _SarvamClient(**client)
+        self._client = _client(**client)
 
     async def translate(self, text, source, target, context=None) -> str:
         # Sarvam's translate API takes one text; context is not used here.
@@ -126,7 +158,7 @@ class SarvamTextToSpeech(TextToSpeech):
         **client,
     ):
         self.model, self.speaker, self.sample_rate, self.pace = model, speaker, sample_rate, pace
-        self._client = _SarvamClient(**client)
+        self._client = _client(**client)
 
     async def synthesize(self, text: str, language: str) -> Speech:
         payload = {

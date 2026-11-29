@@ -57,3 +57,21 @@ async def test_passes_only_the_last_few_translations_as_context():
         await p.translate_turn(AUDIO, 16000)
     assert translator.contexts[0] == []
     assert translator.contexts[4] == ["t2", "t3", "t4"]  # last 3, oldest first
+
+
+class EnglishSTT(FakeSpeechToText):
+    async def transcribe(self, pcm16, sample_rate, language):
+        result = await super().transcribe(pcm16, sample_rate, language)
+        return type(result)(text="my order hasn't come", language="en")
+
+
+class FailingTranslator(Translator):
+    async def translate(self, text, source, target, context=None):
+        raise AssertionError("translator should be skipped")
+
+
+async def test_skips_translation_when_stt_already_outputs_the_target_language():
+    p = _pipeline(stt=EnglishSTT(), translator=FailingTranslator())
+    result = await p.translate_turn(AUDIO, 16000)
+    assert result.translated_text == "my order hasn't come"
+    assert result.timings.translate_ms == 0

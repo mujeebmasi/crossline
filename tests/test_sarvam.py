@@ -10,9 +10,11 @@ import httpx
 import pytest
 
 from crossline.audio.wav import pcm16_to_wav
+from crossline.providers import sarvam as sarvam_module
 from crossline.providers.base import ProviderError
 from crossline.providers.sarvam import (
     SarvamSpeechToText,
+    SarvamSpeechTranslate,
     SarvamTextToSpeech,
     SarvamTranslator,
     sarvam_language,
@@ -87,3 +89,18 @@ def test_language_codes():
     assert sarvam_language("te") == "te-IN" and sarvam_language("auto") == "unknown"
     with pytest.raises(ValueError):
         sarvam_language("xx")
+
+
+async def test_translate_mode_returns_english_and_sends_mode():
+    transport, seen = _mock(lambda r: httpx.Response(200, json={"transcript": "Order not here"}))
+    stt = SarvamSpeechTranslate(api_key="k", transport=transport)
+    result = await stt.transcribe(b"\x01\x00" * 1600, 16000, "te")
+    assert result.text == "Order not here" and result.language == "en"
+    assert b'name="mode"' in seen[0].content and b"translate" in seen[0].content
+
+
+async def test_default_providers_share_one_warm_client(monkeypatch):
+    monkeypatch.setattr(sarvam_module, "_shared_client", None)
+    a, b = SarvamTranslator(), SarvamTextToSpeech()
+    assert a._client is b._client
+    assert SarvamTranslator(api_key="other")._client is not a._client

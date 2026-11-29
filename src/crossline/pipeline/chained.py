@@ -60,11 +60,16 @@ class ChainedPipeline:
             # Breathing or background noise: translating it would invent a sentence.
             return TurnResult("", "", None, Timings(stt_ms, 0.0, 0.0))
 
-        start = time.perf_counter()
-        translated = await self.translator.translate(
-            text, self.source, self.target, context=list(self._context)
-        )
-        translate_ms = _ms_since(start)
+        if transcript.language == self.target:
+            # The speech-to-text step already produced the target language
+            # (for example Saaras translate mode), so skip a whole round trip.
+            translated, translate_ms = text, 0.0
+        else:
+            start = time.perf_counter()
+            translated = await self.translator.translate(
+                text, self.source, self.target, context=list(self._context)
+            )
+            translate_ms = _ms_since(start)
 
         start = time.perf_counter()
         speech = await self.tts.synthesize(translated, self.target)
