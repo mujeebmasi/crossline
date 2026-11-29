@@ -21,6 +21,7 @@ PIPELINE_RATE = 16000
 
 Send = Callable[[str], Awaitable[None]]
 TurnHandler = Callable[[TurnEnded], Awaitable[None]]
+StartHandler = Callable[[twilio.Start], Awaitable[None]]
 
 
 class PhoneLeg:
@@ -29,15 +30,18 @@ class PhoneLeg:
         send: Send,
         on_turn: TurnHandler | None = None,
         detector: TurnDetector | None = None,
+        on_start: StartHandler | None = None,
     ) -> None:
         self._send = send
         self._on_turn = on_turn
+        self._on_start = on_start
         self._detector = detector or TurnDetector(sample_rate=PIPELINE_RATE)
         self._resample_in = StreamingResampler(twilio.SAMPLE_RATE, PIPELINE_RATE)
         self._pending_marks: set[str] = set()
         self._marks_sent = 0
         self.stream_sid: str | None = None
         self.call_sid: str | None = None
+        self.parameters: dict = {}
         self.ended = asyncio.Event()
         self.barge_ins = 0
         self.noise_ignored = 0
@@ -51,6 +55,9 @@ class PhoneLeg:
         event = twilio.parse(message)
         if isinstance(event, twilio.Start):
             self.stream_sid, self.call_sid = event.stream_sid, event.call_sid
+            self.parameters = event.custom_parameters
+            if self._on_start:
+                await self._on_start(event)
         elif isinstance(event, twilio.Media):
             pcm8k = mulaw.decode(event.mulaw)
             await self._detected(self._detector.feed(self._resample_in.process(pcm8k)))
@@ -59,6 +66,9 @@ class PhoneLeg:
         elif isinstance(event, twilio.Stop):
             await self._detected(self._detector.flush())
             self.ended.set()
+
+    def set_turn_handler(self, on_turn: TurnHandler | None) -> None:
+        self._on_turn = on_turn
 
     async def _detected(self, events) -> None:
         for event in events:

@@ -93,3 +93,26 @@ async def test_stop_flushes_unfinished_speech_and_ends_the_leg():
     await feed(leg, silence(300) + speech(900))
     await leg.handle('{"event": "stop", "stop": {}}')
     assert len(turns) == 1 and turns[0].reason == "flush" and leg.ended.is_set()
+
+
+async def test_start_handler_gets_custom_parameters():
+    started = []
+
+    async def on_start(start):
+        started.append(start)
+
+    leg = PhoneLeg(Wire().send, on_start=on_start)
+    await leg.handle(
+        json.dumps(
+            {
+                "event": "start",
+                "start": {
+                    "streamSid": "MZ9",
+                    "callSid": "CA9",
+                    "customParameters": {"bridge": "b1", "role": "agent"},
+                },
+            }
+        )
+    )
+    assert started[0].custom_parameters == {"bridge": "b1", "role": "agent"}
+    assert leg.parameters["role"] == "agent"
