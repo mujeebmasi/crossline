@@ -12,6 +12,7 @@ Needs a Sarvam key (SARVAM_API_KEY, or injected by a proxy) and Sarvam credits.
 
 import argparse
 import asyncio
+import statistics
 from pathlib import Path
 
 from crossline.audio.wav import pcm16_to_wav, wav_to_pcm16
@@ -37,14 +38,20 @@ async def run(args: argparse.Namespace) -> int:
         source=args.source,
         target=args.target,
     )
-    result = await pipeline.translate_turn(pcm16, rate)
-    t = result.timings
-    print(f"Heard ({args.source}):      {result.source_text or '(no words)'}")
-    print(f"Translated ({args.target}): {result.translated_text or '-'}")
-    print(
-        f"Timings: speech-to-text {t.stt_ms:.0f} ms | translate {t.translate_ms:.0f} ms"
-        f" | text-to-speech {t.tts_ms:.0f} ms | total {t.total_ms:.0f} ms"
-    )
+    totals = []
+    for run_number in range(1, args.repeat + 1):
+        result = await pipeline.translate_turn(pcm16, rate)
+        t = result.timings
+        totals.append(t.total_ms)
+        if run_number == 1:
+            print(f"Heard ({args.source}):      {result.source_text or '(no words)'}")
+            print(f"Translated ({args.target}): {result.translated_text or '-'}")
+        print(
+            f"Run {run_number}: speech-to-text {t.stt_ms:.0f} ms | translate {t.translate_ms:.0f}"
+            f" ms | text-to-speech {t.tts_ms:.0f} ms | total {t.total_ms:.0f} ms"
+        )
+    if args.repeat > 1:
+        print(f"Median total: {statistics.median(totals):.0f} ms over {args.repeat} runs")
     if result.speech:
         out = Path(args.out_dir, "output.wav")
         out.write_bytes(pcm16_to_wav(result.speech.pcm16, result.speech.sample_rate))
@@ -63,6 +70,7 @@ def main() -> int:
     parser.add_argument("--translator", default="sarvam")
     parser.add_argument("--tts", default="sarvam")
     parser.add_argument("--out-dir", default=".")
+    parser.add_argument("--repeat", type=int, default=1, help="run the turn N times (timing)")
     args = parser.parse_args()
     try:
         return asyncio.run(run(args))
