@@ -5,6 +5,14 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 
+class ProviderError(Exception):
+    """A provider call failed. `status` is the HTTP status when there is one."""
+
+    def __init__(self, provider: str, message: str, status: int | None = None) -> None:
+        self.provider, self.status = provider, status
+        super().__init__(f"{provider}: {message}" + (f" (HTTP {status})" if status else ""))
+
+
 @dataclass(frozen=True)
 class Transcript:
     text: str

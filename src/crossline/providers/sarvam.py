@@ -1,0 +1,144 @@
+"""Sarvam AI providers: Saaras speech-to-text, translation and Bulbul text-to-speech.
+
+API reference: https://docs.sarvam.ai/api-reference
+Auth is the `api-subscription-key` header. When the key is injected by a proxy
+(as in a cloud environment), leave `api_key` unset and no header is sent.
+"""
+
+import base64
+import os
+
+import httpx
+
+from crossline.audio.wav import pcm16_to_wav, wav_to_pcm16
+from crossline.providers.base import (
+    ProviderError,
+    Speech,
+    SpeechToText,
+    TextToSpeech,
+    Transcript,
+    Translator,
+)
+from crossline.providers.registry import register
+
+BASE_URL = "https://api.sarvam.ai"
+
+# Our short language codes -> Sarvam's BCP-47 codes.
+LANGUAGE_CODES = {
+    "en": "en-IN",
+    "hi": "hi-IN",
+    "te": "te-IN",
+    "ta": "ta-IN",
+    "kn": "kn-IN",
+    "ml": "ml-IN",
+    "mr": "mr-IN",
+    "bn": "bn-IN",
+    "gu": "gu-IN",
+    "pa": "pa-IN",
+    "od": "od-IN",
+}
+
+
+def sarvam_language(code: str) -> str:
+    if code == "auto":
+        return "unknown"
+    try:
+        return LANGUAGE_CODES[code]
+    except KeyError:
+        raise ValueError(f"Sarvam doesn't support language {code!r}") from None
+
+
+class _SarvamClient:
+    def __init__(
+        self,
+        api_key: str | None = None,
+        base_url: str = BASE_URL,
+        timeout_s: float = 30.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        key = api_key if api_key is not None else os.environ.get("SARVAM_API_KEY")
+        headers = {"api-subscription-key": key} if key else {}
+        self._http = httpx.AsyncClient(
+            base_url=base_url, headers=headers, timeout=timeout_s, transport=transport
+        )
+
+    async def post(self, path: str, **kwargs) -> dict:
+        try:
+            response = await self._http.post(path, **kwargs)
+        except httpx.HTTPError as exc:
+            raise ProviderError("sarvam", f"request to {path} failed: {exc}") from exc
+        if response.status_code != 200:
+            try:
+                message = response.json()["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                message = response.text[:200] or "no details"
+            raise ProviderError("sarvam", message, response.status_code)
+        return response.json()
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+
+@register("stt", "sarvam")
+class SarvamSpeechToText(SpeechToText):
+    def __init__(self, model: str = "saaras:v4", keyterms: list[str] | None = None, **client):
+        self.model, self.keyterms = model, keyterms or []
+        self._client = _SarvamClient(**client)
+
+    async def transcribe(self, pcm16: bytes, sample_rate: int, language: str) -> Transcript:
+        data = {"model": self.model, "language_code": sarvam_language(language)}
+        if self.keyterms:
+            data["keyterms"] = self.keyterms[:50]  # Sarvam allows up to 50
+        files = {"file": ("audio.wav", pcm16_to_wav(pcm16, sample_rate), "audio/wav")}
+        body = await self._client.post("/speech-to-text", data=data, files=files)
+        return Transcript(text=body.get("transcript") or "", language=language)
+
+
+@register("translator", "sarvam")
+class SarvamTranslator(Translator):
+    def __init__(self, model: str = "mayura:v1", mode: str = "modern-colloquial", **client):
+        self.model, self.mode = model, mode
+        self._client = _SarvamClient(**client)
+
+    async def translate(self, text, source, target, context=None) -> str:
+        # Sarvam's translate API takes one text; context is not used here.
+        body = await self._client.post(
+            "/translate",
+            json={
+                "input": text,
+                "source_language_code": sarvam_language(source),
+                "target_language_code": sarvam_language(target),
+                "model": self.model,
+                "mode": self.mode,
+            },
+        )
+        return body["translated_text"]
+
+
+@register("tts", "sarvam")
+class SarvamTextToSpeech(TextToSpeech):
+    def __init__(
+        self,
+        model: str = "bulbul:v3",
+        speaker: str | None = None,
+        sample_rate: int = 16000,
+        pace: float = 1.0,
+        **client,
+    ):
+        self.model, self.speaker, self.sample_rate, self.pace = model, speaker, sample_rate, pace
+        self._client = _SarvamClient(**client)
+
+    async def synthesize(self, text: str, language: str) -> Speech:
+        payload = {
+            "text": text,
+            "language_code": sarvam_language(language),
+            "model": self.model,
+            "speech_sample_rate": self.sample_rate,
+            "pace": self.pace,
+        }
+        if self.speaker:
+            payload["speaker"] = self.speaker
+        body = await self._client.post("/text-to-speech", json=payload)
+        wav = b"".join(base64.b64decode(chunk) for chunk in body["audios"])
+        pcm16, rate = wav_to_pcm16(wav)
+        return Speech(pcm16=pcm16, sample_rate=rate)

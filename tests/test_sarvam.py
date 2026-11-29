@@ -1,0 +1,89 @@
+"""Sarvam providers send the documented requests and read the documented responses.
+
+All calls go to a simulated Sarvam (httpx.MockTransport): no network, no cost.
+"""
+
+import base64
+import json
+
+import httpx
+import pytest
+
+from crossline.audio.wav import pcm16_to_wav
+from crossline.providers.base import ProviderError
+from crossline.providers.sarvam import (
+    SarvamSpeechToText,
+    SarvamTextToSpeech,
+    SarvamTranslator,
+    sarvam_language,
+)
+
+
+def _mock(handler):
+    seen = []
+
+    def wrapped(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    return httpx.MockTransport(wrapped), seen
+
+
+async def test_stt_posts_wav_with_model_and_language():
+    transport, seen = _mock(
+        lambda r: httpx.Response(200, json={"transcript": "naa order raaledu", "request_id": "1"})
+    )
+    stt = SarvamSpeechToText(api_key="k", transport=transport, keyterms=["Zepto"])
+    result = await stt.transcribe(b"\x01\x00" * 1600, 16000, "te")
+    assert result.text == "naa order raaledu"
+    request = seen[0]
+    assert request.url.path == "/speech-to-text"
+    assert request.headers["api-subscription-key"] == "k"
+    body = request.content
+    for expected in (b'name="model"', b"saaras:v4", b"te-IN", b"Zepto", b"RIFF", b"WAVE"):
+        assert expected in body
+
+
+async def test_translate_sends_sarvam_language_codes():
+    transport, seen = _mock(
+        lambda r: httpx.Response(200, json={"translated_text": "My order hasn't come"})
+    )
+    out = await SarvamTranslator(api_key="k", transport=transport).translate(
+        "naa order raaledu", "te", "en"
+    )
+    assert out == "My order hasn't come"
+    sent = json.loads(seen[0].content)
+    assert sent["source_language_code"] == "te-IN" and sent["target_language_code"] == "en-IN"
+    assert sent["model"] == "mayura:v1"
+
+
+async def test_tts_decodes_base64_wav_audio():
+    pcm = b"\x10\x00" * 800
+    audio = base64.b64encode(pcm16_to_wav(pcm, 16000)).decode()
+    transport, seen = _mock(lambda r: httpx.Response(200, json={"audios": [audio]}))
+    speech = await SarvamTextToSpeech(api_key="k", transport=transport).synthesize("Hi", "en")
+    assert speech.pcm16 == pcm and speech.sample_rate == 16000
+    sent = json.loads(seen[0].content)
+    assert sent["speech_sample_rate"] == 16000 and sent["language_code"] == "en-IN"
+
+
+async def test_no_key_means_no_auth_header(monkeypatch):
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    transport, seen = _mock(lambda r: httpx.Response(200, json={"translated_text": "x"}))
+    await SarvamTranslator(transport=transport).translate("a", "en", "hi")
+    assert "api-subscription-key" not in seen[0].headers  # a proxy can inject it
+
+
+async def test_errors_carry_sarvams_message_and_status():
+    transport, _ = _mock(
+        lambda r: httpx.Response(402, json={"error": {"message": "No credits available."}})
+    )
+    with pytest.raises(ProviderError, match="No credits available") as info:
+        await SarvamTranslator(api_key="k", transport=transport).translate("a", "en", "te")
+    assert info.value.status == 402
+
+
+def test_language_codes():
+    assert sarvam_language("te") == "te-IN" and sarvam_language("auto") == "unknown"
+    with pytest.raises(ValueError):
+        sarvam_language("xx")
