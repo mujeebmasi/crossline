@@ -1,15 +1,19 @@
 """Voice activity detection: is someone speaking in this frame?
 
-`EnergyVad` is the adaptive loudness detector proven in meet-translate's real
-calls: speech is sound clearly louder than this caller's own background noise.
-The background is learned all the time, following the level down quickly and
-up slowly, so it settles on the noise floor between syllables. (Learning it
-only "while quiet" broke on a line with steady noise: the noise was taken for
-endless speech and no pause was ever seen.)
+`EnergyVad` treats speech as sound clearly louder than this caller's own
+background noise (the idea behind meet-translate's real-call pause detector).
+
+The background is the quietest frame of the last `window_ms` (a rolling
+minimum). Speech always has short gaps between syllables, so the minimum sits
+on the real noise floor while someone talks; steady line hiss is its own
+minimum, so it becomes the background at once, even at the very start of a
+call. (Two earlier designs failed tests: a background that rose slowly took the
+first seconds of a hissing line for speech, and a faster start missed speech in
+a call's first half second.)
 """
 
-import math
 from abc import ABC, abstractmethod
+from collections import deque
 
 import numpy as np
 
@@ -28,23 +32,36 @@ class EnergyVad(VoiceActivityDetector):
         self,
         min_level: float = 0.003,  # never treat anything quieter as speech (soft voices pass)
         above_background: float = 3.0,  # speech = this many times louder than the background
-        fall_ms: float = 140.0,  # background follows the level down within ~0.1 s
-        rise_ms: float = 10_000.0,  # ...and up only over ~10 s
+        window_ms: float = 1500.0,  # the background is the quietest frame of this window
     ) -> None:
-        self.min_level, self.above_background = min_level, above_background
-        self.fall_ms, self.rise_ms = fall_ms, rise_ms
-        self.reset()
+        self.min_level, self.above_background, self.window_ms = (
+            min_level,
+            above_background,
+            window_ms,
+        )
+        self._levels: deque[float] = deque()
+        self._window_frames = 0
 
     def reset(self) -> None:
-        self.background = self.min_level / self.above_background
+        self._levels.clear()
+
+    @property
+    def background(self) -> float:
+        """Quietest recent frame, before the current one is added (0.0 with no history)."""
+        return min(self._levels) if self._levels else 0.0
 
     @staticmethod
     def level(frame: np.ndarray) -> float:
         return float(np.sqrt(np.mean(np.square(frame, dtype=np.float64)))) if frame.size else 0.0
 
     def is_speech(self, frame: np.ndarray, frame_ms: float) -> bool:
+        if not self._window_frames:
+            self._window_frames = max(1, round(self.window_ms / frame_ms))
         level = self.level(frame)
-        tau = self.fall_ms if level < self.background else self.rise_ms
-        keep = math.exp(-frame_ms / tau)
-        self.background = self.background * keep + level * (1 - keep)
-        return level > max(self.min_level, self.background * self.above_background)
+        # Compare with the frames *before* this one: with no history yet, the first
+        # frame of a call is judged against `min_level` alone.
+        speech = level > max(self.min_level, self.background * self.above_background)
+        self._levels.append(level)
+        if len(self._levels) > self._window_frames:
+            self._levels.popleft()
+        return speech

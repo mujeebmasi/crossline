@@ -48,6 +48,15 @@ def test_steady_line_noise_stops_counting_as_speech_after_it_is_learned():
 
 def test_reset_forgets_the_background():
     vad = EnergyVad()
-    run(vad, [noise(0.05)] * 1500)
+    run(vad, [noise(0.05)] * 100)
     vad.reset()
-    assert vad.background == vad.min_level / vad.above_background
+    assert vad.background == 0.0
+
+
+def test_speech_in_the_very_first_frame_of_a_call_is_heard():
+    assert run(EnergyVad(), [tone(0.2)])[0]
+
+
+def test_a_call_that_starts_on_a_hissing_line_settles_within_a_second():
+    decisions = run(EnergyVad(), [noise(0.02)] * 250)  # 5 s of hiss from the very start
+    assert sum(decisions) <= 2  # at most a frame or two, never a turn
