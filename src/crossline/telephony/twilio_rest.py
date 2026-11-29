@@ -1,0 +1,51 @@
+"""The small part of Twilio's REST API we need: place a call and end a call.
+
+Docs: https://www.twilio.com/docs/voice/api/call-resource
+Auth is HTTP Basic with the Account SID and Auth Token.
+"""
+
+import httpx
+
+API = "https://api.twilio.com/2010-04-01"
+
+
+class TwilioError(Exception):
+    pass
+
+
+class TwilioClient:
+    def __init__(
+        self,
+        account_sid: str,
+        auth_token: str,
+        base_url: str = API,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.account_sid = account_sid
+        self._http = httpx.AsyncClient(
+            base_url=f"{base_url}/Accounts/{account_sid}",
+            auth=(account_sid, auth_token),
+            timeout=15.0,
+            transport=transport,
+        )
+
+    async def _post(self, path: str, form: dict) -> dict:
+        response = await self._http.post(path, data=form)
+        if response.status_code >= 300:
+            try:
+                message = response.json().get("message", response.text)
+            except ValueError:
+                message = response.text
+            raise TwilioError(f"Twilio {response.status_code}: {message}")
+        return response.json()
+
+    async def create_call(self, to: str, from_: str, twiml: str) -> str:
+        """Place an outbound call that runs `twiml` when answered. Returns the call SID."""
+        body = await self._post("/Calls.json", {"To": to, "From": from_, "Twiml": twiml})
+        return body["sid"]
+
+    async def hang_up(self, call_sid: str) -> None:
+        await self._post(f"/Calls/{call_sid}.json", {"Status": "completed"})
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
