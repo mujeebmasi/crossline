@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Audio and recordings (keep out of git)
+*.wav
+*.mp3
+*.flac
+*.ogg
+recordings/
+data/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
