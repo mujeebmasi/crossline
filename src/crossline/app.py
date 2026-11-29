@@ -21,6 +21,7 @@ import logging
 import uuid
 from xml.sax.saxutils import quoteattr
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 
@@ -34,6 +35,9 @@ from crossline.providers.registry import create
 from crossline.telephony import twilio
 from crossline.telephony.leg import PhoneLeg
 from crossline.telephony.twilio_rest import TwilioClient
+
+# Load provider keys (e.g. SARVAM_API_KEY) from a local .env file, if there is one.
+load_dotenv()
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("crossline.app")

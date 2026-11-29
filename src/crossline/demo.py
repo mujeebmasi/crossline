@@ -15,11 +15,16 @@ import asyncio
 import statistics
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 from crossline.audio.wav import pcm16_to_wav, wav_to_pcm16
 from crossline.pipeline.chained import ChainedPipeline
 from crossline.providers import sarvam  # noqa: F401  (registers Sarvam providers)
 from crossline.providers.base import ProviderError
 from crossline.providers.registry import create
+
+# Load provider keys (e.g. SARVAM_API_KEY) from a local .env file, if there is one.
+load_dotenv()
 
 
 async def run(args: argparse.Namespace) -> int:
