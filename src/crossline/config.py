@@ -12,3 +12,20 @@ class Settings(BaseSettings):
     source_language: str = "te"
     target_language: str = "en"
     public_url: str | None = None  # e.g. "https://abc.ngrok-free.app"; used to build the stream URL
+
+    # Bridge mode: set these to phone a human agent and translate both ways.
+    agent_number: str | None = None  # e.g. "+9198xxxxxxxx" (on a Twilio trial: a verified number)
+    twilio_account_sid: str | None = None
+    twilio_auth_token: str | None = None
+    twilio_number: str | None = None  # your Twilio number, used as caller ID for the agent call
+    caller_stt: str | None = None  # optional override for the caller -> agent direction
+    # Played to the caller (in their language) while the agent's phone rings.
+    # Native speakers: please check this sentence.
+    hold_message: str | None = "దయచేసి వేచి ఉండండి, మిమ్మల్ని మా బృందంతో కలుపుతున్నాము."
+    briefing_max_age_s: float = 120.0  # a transfer summary older than this isn't used
+
+    @property
+    def bridge_mode(self) -> bool:
+        return all(
+            (self.agent_number, self.twilio_account_sid, self.twilio_auth_token, self.twilio_number)
+        )
