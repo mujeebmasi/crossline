@@ -44,7 +44,8 @@ async def run(args: argparse.Namespace) -> int:
         t = result.timings
         totals.append(t.total_ms)
         if run_number == 1:
-            print(f"Heard ({args.source}):      {result.source_text or '(no words)'}")
+            heard = args.target if args.stt.endswith("-translate") else args.source
+            print(f"Heard ({heard}):      {result.source_text or '(no words)'}")
             print(f"Translated ({args.target}): {result.translated_text or '-'}")
         print(
             f"Run {run_number}: speech-to-text {t.stt_ms:.0f} ms | translate {t.translate_ms:.0f}"
