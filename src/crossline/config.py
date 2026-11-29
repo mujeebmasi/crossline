@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # Native speakers: please check this sentence.
     hold_message: str | None = "దయచేసి వేచి ఉండండి, మిమ్మల్ని మా బృందంతో కలుపుతున్నాము."
     briefing_max_age_s: float = 120.0  # a transfer summary older than this isn't used
+    # Required in the X-Crossline-Token header to start calls with POST /bridge/start.
+    # Leave unset to turn that endpoint off (it places real, paid calls).
+    admin_token: str | None = None
 
     @property
     def bridge_mode(self) -> bool:

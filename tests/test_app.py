@@ -63,7 +63,7 @@ BRIDGE = dict(
 )
 
 
-def bridge_client():
+def bridge_client(**extra):
     placed = []
 
     def handler(request):
@@ -71,7 +71,7 @@ def bridge_client():
         return httpx.Response(201, json={"sid": "CAagent"})
 
     twilio_client = TwilioClient("AC1", "t", transport=httpx.MockTransport(handler))
-    app = create_app(Settings(_env_file=None, **BRIDGE), twilio_client=twilio_client)
+    app = create_app(Settings(_env_file=None, **BRIDGE, **extra), twilio_client=twilio_client)
     return TestClient(app), app, placed
 
 
@@ -135,3 +135,29 @@ def test_caller_and_agent_streams_are_translated_both_ways():
         while not any(m["event"] == "mark" for m in got):
             got.append(json.loads(agent.receive_text()))
         assert any(m["event"] == "media" and m["streamSid"] == "A" for m in got)
+
+
+def test_bridge_start_phones_both_people_with_the_right_token():
+    client, app, placed = bridge_client(admin_token="s3cret")
+    response = client.post(
+        "/bridge/start",
+        json={"caller_number": "+919811111111", "briefing": "Test call."},
+        headers={"X-Crossline-Token": "s3cret"},
+    )
+    bridge_id = response.json()["bridge_id"]
+    assert app.state.bridges[bridge_id].briefing == "Test call."
+    assert wait_for(lambda: len(placed) == 2)
+    roles = {call["To"][0]: call["Twiml"][0] for call in placed}
+    assert 'value="caller"' in roles["+919811111111"]
+    assert 'value="agent"' in roles["+919800000001"]
+
+
+def test_bridge_start_rejects_a_wrong_token_and_is_off_without_one():
+    client, _, placed = bridge_client(admin_token="s3cret")
+    wrong = client.post(
+        "/bridge/start", json={"caller_number": "+91"}, headers={"X-Crossline-Token": "x"}
+    )
+    assert wrong.status_code == 401
+    off, _, _ = bridge_client()
+    assert off.post("/bridge/start", json={"caller_number": "+91"}).status_code == 404
+    assert placed == []

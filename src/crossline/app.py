@@ -8,16 +8,20 @@ WS   /twilio/stream        A call's audio. Twilio passes the bridge ID and role
                            ("caller" or "agent") as stream parameters.
 POST /bolna/pre-transfer   A transfer summary from the AI agent, used to brief
                            the human agent.
+POST /bridge/start         Crossline phones both people itself (handy for testing
+                           from India with a non-Indian Twilio number). Needs the
+                           X-Crossline-Token header.
 
 Run locally:  uv run uvicorn crossline.app:app --port 8000
 """
 
 import asyncio
+import hmac
 import logging
 import uuid
 from xml.sax.saxutils import quoteattr
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 
 from crossline.bridge import Bridge
@@ -74,16 +78,37 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             base = f"wss://{host}"
         return base + "/twilio/stream"
 
-    async def call_agent(bridge_id: str, url: str) -> None:
+    def new_bridge(briefing: str | None) -> Bridge:
+        bridge_id = uuid.uuid4().hex[:12]
+        caller_language, agent_language = settings.source_language, settings.target_language
+        bridge = Bridge(
+            bridge_id,
+            caller_to_agent=build_pipeline(
+                settings, caller_language, agent_language, settings.caller_stt
+            ),
+            agent_to_caller=build_pipeline(settings, agent_language, caller_language),
+            briefing=briefing,
+            hold_message=settings.hold_message,
+            hang_up=twilio_client.hang_up,
+        )
+        app.state.bridges[bridge_id] = bridge
+        return bridge
+
+    async def place_call(bridge_id: str, role: str, number: str, url: str) -> None:
         try:
             sid = await twilio_client.create_call(
-                to=settings.agent_number,
+                to=number,
                 from_=settings.twilio_number,
-                twiml=stream_twiml(url, {"bridge": bridge_id, "role": "agent"}),
+                twiml=stream_twiml(url, {"bridge": bridge_id, "role": role}),
             )
-            log.info("bridge %s: calling agent (call %s)", bridge_id, sid)
-        except Exception as exc:  # noqa: BLE001  (logged; the caller is still on hold)
-            log.warning("bridge %s: couldn't call the agent: %s", bridge_id, exc)
+            log.info("bridge %s: calling the %s (call %s)", bridge_id, role, sid)
+        except Exception as exc:  # noqa: BLE001  (logged; the other side may be on hold)
+            log.warning("bridge %s: couldn't call the %s: %s", bridge_id, role, exc)
+
+    def in_background(coroutine) -> None:
+        task = asyncio.create_task(coroutine)
+        background.add(task)
+        task.add_done_callback(background.discard)
 
     @app.get("/health")
     async def health() -> dict:
@@ -102,23 +127,28 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         if not settings.bridge_mode:
             return Response(stream_twiml(url), media_type="application/xml")
         form = await request.form()
-        bridge_id = uuid.uuid4().hex[:12]
-        caller_language, agent_language = settings.source_language, settings.target_language
-        app.state.bridges[bridge_id] = Bridge(
-            bridge_id,
-            caller_to_agent=build_pipeline(
-                settings, caller_language, agent_language, settings.caller_stt
-            ),
-            agent_to_caller=build_pipeline(settings, agent_language, caller_language),
-            briefing=app.state.briefings.take(form.get("From")),
-            hold_message=settings.hold_message,
-            hang_up=twilio_client.hang_up,
-        )
-        task = asyncio.create_task(call_agent(bridge_id, url))
-        background.add(task)
-        task.add_done_callback(background.discard)
-        twiml = stream_twiml(url, {"bridge": bridge_id, "role": "caller"})
+        bridge = new_bridge(app.state.briefings.take(form.get("From")))
+        in_background(place_call(bridge.id, "agent", settings.agent_number, url))
+        twiml = stream_twiml(url, {"bridge": bridge.id, "role": "caller"})
         return Response(twiml, media_type="application/xml")
+
+    @app.post("/bridge/start")
+    async def bridge_start(request: Request) -> dict:
+        token = request.headers.get("x-crossline-token", "")
+        if not settings.admin_token or not settings.bridge_mode:
+            raise HTTPException(404, "bridge start is not enabled")
+        if not hmac.compare_digest(token, settings.admin_token):
+            raise HTTPException(401, "missing or wrong X-Crossline-Token")
+        body = await request.json()
+        caller_number = body.get("caller_number")
+        if not caller_number:
+            raise HTTPException(422, "caller_number is required")
+        agent_number = body.get("agent_number") or settings.agent_number
+        bridge = new_bridge(body.get("briefing"))
+        url = stream_url(request)
+        in_background(place_call(bridge.id, "caller", caller_number, url))
+        in_background(place_call(bridge.id, "agent", agent_number, url))
+        return {"bridge_id": bridge.id}
 
     @app.websocket("/twilio/stream")
     async def twilio_stream(websocket: WebSocket) -> None:
