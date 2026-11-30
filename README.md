@@ -61,47 +61,24 @@ sent back, measured by Crossline's per-stage timing log:
 
 ## Architecture: who does what
 ```mermaid
-flowchart LR
-    caller["📱 Caller<br/>(speaks Telugu / Hindi)"]
-    agent["🎧 Human agent<br/>(speaks English)"]
+flowchart TD
+    caller["📱 Caller<br/>speaks Telugu / Hindi"]
+    bolna["🤖 Bolna AI agent<br/>talks first, in Telugu"]
+    twilio["☎️ Twilio<br/>phone number + live call audio"]
+    ngrok["🌐 ngrok<br/>public address for the laptop"]
+    crossline["🧩 Crossline<br/>the interpreter in the middle"]
+    sarvam["🗣️ Sarvam AI<br/>Saaras: speech → text<br/>Mayura: translate<br/>Bulbul: text → speech"]
+    agent["🎧 Human agent<br/>speaks English"]
 
-    subgraph bolna["Bolna (voice AI platform)"]
-        ai["AI agent<br/>talks to the caller in Telugu"]
-    end
-
-    subgraph twilio["Twilio (phone network for programs)"]
-        number["Twilio phone number"]
-        streams["Media Streams<br/>live call audio"]
-    end
-
-    ngrok["ngrok<br/>public https/wss address<br/>→ the laptop"]
-
-    subgraph crossline["Crossline (this project, Python / FastAPI)"]
-        web["Webhooks<br/>/bolna/pre-transfer<br/>/twilio/voice<br/>/twilio/call-status"]
-        bridge["Bridge<br/>caller leg + agent leg"]
-        turn["Turn detection<br/>+ echo guard"]
-    end
-
-    subgraph sarvam["Sarvam AI (speech models)"]
-        stt["Saaras v4<br/>speech → text / English"]
-        mt["Mayura<br/>text translation"]
-        tts["Bulbul<br/>text → speech"]
-    end
-
-    caller -- "1 . phone call" --> ai
-    ai -- "2 . summary (webhook)" --> ngrok
-    ai -- "3 . transfers the call" --> number
-    number -- "4 . 'a call came in'" --> ngrok
-    ngrok --> web
-    web --> bridge
-    bridge -- "5 . phone the agent (REST API)" --> twilio
-    twilio -- "rings" --> agent
-    streams <-- "6 . live audio both ways<br/>(WebSocket)" --> ngrok
-    bridge <--> turn
-    turn -- "7 . a finished sentence" --> stt
-    stt --> mt
-    mt --> tts
-    tts -- "8 . translated speech" --> bridge
+    caller -->|"1 · calls customer care"| bolna
+    bolna -->|"2 · summary of the chat"| ngrok
+    bolna -->|"3 · transfers the call"| twilio
+    twilio <-->|"4 · call events + live audio"| ngrok
+    ngrok <--> crossline
+    crossline -->|"5 · phone the agent"| twilio
+    twilio <-->|"6 · caller's call"| caller
+    twilio <-->|"6 · agent's call"| agent
+    crossline <-->|"7 · each finished sentence"| sarvam
 ```
 
 **The flow in plain words:**
@@ -114,7 +91,7 @@ flowchart LR
 7. **Crossline waits for a finished sentence** (a short pause), then sends it to **Sarvam**:
    - caller → agent: speech straight to English text, in one step
    - agent → caller: English text, then translated to Telugu
-8. **Sarvam's Bulbul turns the translation into speech**, and Crossline plays it to the other person. The agent first hears the **briefing** from step 2.
+   **Sarvam's Bulbul turns the translation into speech**, and Crossline plays it to the other person. The agent first hears the **briefing** from step 2.
 
 **Who's who:**
 | Piece | What it is | Its job here |
