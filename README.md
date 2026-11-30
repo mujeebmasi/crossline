@@ -59,7 +59,82 @@ sent back, measured by Crossline's per-stage timing log:
 - **Echo:** on one call the translations were cut off after the first word. The phone's mic picked up its own speaker, and Crossline took that for the caller interrupting. An echo guard fixed it: quiet sound during and just after playback is ignored, and loud speech still interrupts.
 - **Next:** streaming text-to-speech (the voice step grows with sentence length) and a smarter end-of-turn wait, which together make up most of the remaining time.
 
-## How it works
+## Architecture: who does what
+```mermaid
+flowchart LR
+    caller["📱 Caller<br/>(speaks Telugu / Hindi)"]
+    agent["🎧 Human agent<br/>(speaks English)"]
+
+    subgraph bolna["Bolna (voice AI platform)"]
+        ai["AI agent<br/>talks to the caller in Telugu"]
+    end
+
+    subgraph twilio["Twilio (phone network for programs)"]
+        number["Twilio phone number"]
+        streams["Media Streams<br/>live call audio"]
+    end
+
+    ngrok["ngrok<br/>public https/wss address<br/>→ the laptop"]
+
+    subgraph crossline["Crossline (this project, Python / FastAPI)"]
+        web["Webhooks<br/>/bolna/pre-transfer<br/>/twilio/voice<br/>/twilio/call-status"]
+        bridge["Bridge<br/>caller leg + agent leg"]
+        turn["Turn detection<br/>+ echo guard"]
+    end
+
+    subgraph sarvam["Sarvam AI (speech models)"]
+        stt["Saaras v4<br/>speech → text / English"]
+        mt["Mayura<br/>text translation"]
+        tts["Bulbul<br/>text → speech"]
+    end
+
+    caller -- "1 . phone call" --> ai
+    ai -- "2 . summary (webhook)" --> ngrok
+    ai -- "3 . transfers the call" --> number
+    number -- "4 . 'a call came in'" --> ngrok
+    ngrok --> web
+    web --> bridge
+    bridge -- "5 . phone the agent (REST API)" --> twilio
+    twilio -- "rings" --> agent
+    streams <-- "6 . live audio both ways<br/>(WebSocket)" --> ngrok
+    bridge <--> turn
+    turn -- "7 . a finished sentence" --> stt
+    stt --> mt
+    mt --> tts
+    tts -- "8 . translated speech" --> bridge
+```
+
+**The flow in plain words:**
+1. **The caller phones customer care** and talks to **Bolna's AI agent** in Telugu.
+2. When they ask for a person, **Bolna sends Crossline a short summary** of the conversation (a "pre-call webhook").
+3. **Bolna transfers the call** to Crossline's **Twilio phone number**.
+4. **Twilio asks Crossline what to do.** During development, Crossline runs on a laptop, and **ngrok** gives it a public internet address Twilio can reach.
+5. **Crossline puts the caller on hold** (a Telugu "please wait" message) and asks Twilio to **phone the English-speaking agent**.
+6. **Twilio streams both calls' live audio** to Crossline and plays back whatever Crossline sends.
+7. **Crossline waits for a finished sentence** (a short pause), then sends it to **Sarvam**:
+   - caller → agent: speech straight to English text, in one step
+   - agent → caller: English text, then translated to Telugu
+8. **Sarvam's Bulbul turns the translation into speech**, and Crossline plays it to the other person. The agent first hears the **briefing** from step 2.
+
+**Who's who:**
+| Piece | What it is | Its job here |
+|---|---|---|
+| **Bolna** | Voice AI platform (YC F25) | The AI agent that talks first, then hands over with a summary |
+| **Twilio** | Phone network for programs | Phone numbers, placing and receiving calls, live audio streams |
+| **ngrok** | Secure tunnel | A public address for the laptop during development (a server in Mumbai later) |
+| **Sarvam** | Indian speech AI | Understanding speech (Saaras), translating (Mayura), speaking (Bulbul) |
+| **Crossline** | This project | The interpreter in the middle: turns, translation order, briefing, hang-ups, timing |
+
+**A few technical facts:**
+- **Phone audio** is 8 kHz μ-law, in 20 ms frames, sent as base64 inside JSON over a WebSocket (Twilio Media Streams). Crossline resamples it to 16 kHz for Sarvam and back to 8 kHz for the phone.
+- **Hub and spoke:** Sarvam, Twilio and Bolna only talk to Crossline, never to each other, so any one of them can be swapped by changing a setting.
+- **Turn detection:** a sentence ends after 0.5 s of quiet. Under 0.4 s of sound is ignored as noise, and a turn is cut at 15 s.
+- **Echo guard:** while Crossline is speaking (and 0.5 s after), quiet sound from that phone counts as its own echo and is ignored; loud speech still interrupts.
+- **Marks:** Twilio confirms when audio has actually been heard, so Crossline knows when to hang up after a message, and what to drop when someone interrupts.
+- **Every sentence is timed by stage** (wait, speech-to-text, translate, voice), with a p50/p90 summary per call. That's where the numbers in "Results" come from.
+- **Unanswered calls:** if the agent doesn't answer within 30 s or is busy, the caller hears a Telugu "no one is available" message and the call ends cleanly.
+
+## Inside Crossline
 ```
 Twilio call ──WebSocket──▶ PhoneLeg ──▶ TurnDetector ──▶ Interpreter ──▶ ChainedPipeline
  (μ-law 8 kHz)            decode +       VAD + pauses     in order,        STT → translate → TTS
