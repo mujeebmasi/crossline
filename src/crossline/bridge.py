@@ -6,7 +6,8 @@
 Before the agent answers, the caller hears a hold message and anything they
 say is kept, then translated once the agent joins. The agent hears a short
 briefing first (for example the summary from the AI agent's transfer). When
-either side hangs up, the other side is hung up too.
+either side hangs up, the other side is hung up too. If one side never answers
+(busy, no answer, failed), the other side hears a short message and is hung up.
 """
 
 import logging
@@ -22,6 +23,9 @@ log = logging.getLogger("crossline.bridge")
 
 HangUp = Callable[[str], Awaitable[None]]
 
+# Final Twilio call statuses that mean the person never joined.
+UNANSWERED = {"busy", "no-answer", "failed", "canceled"}
+
 
 class Bridge:
     def __init__(
@@ -32,15 +36,22 @@ class Bridge:
         briefing: str | None = None,
         hold_message: str | None = None,
         hang_up: HangUp | None = None,
+        unavailable_message: str | None = None,
+        caller_unreachable_message: str | None = None,
+        play_wait_s: float = 10.0,
     ) -> None:
         self.id = bridge_id
         self.caller_to_agent, self.agent_to_caller = caller_to_agent, agent_to_caller
         self.briefing, self.hold_message, self._hang_up = briefing, hold_message, hang_up
+        self.unavailable_message = unavailable_message  # to the caller, in their language
+        self.caller_unreachable_message = caller_unreachable_message  # to the agent
+        self.play_wait_s = play_wait_s
         self.caller: PhoneLeg | None = None
         self.agent: PhoneLeg | None = None
         self._waiting: list[TurnEnded] = []
         self._to_agent: Interpreter | None = None
         self._to_caller: Interpreter | None = None
+        self.unanswered: str | None = None  # the role that never joined, if any
         self.ended = False
 
     @property
@@ -55,6 +66,11 @@ class Bridge:
         }
 
     async def attach(self, role: str, leg: PhoneLeg) -> None:
+        if self.unanswered and role != self.unanswered and not self.ended:
+            # The other side already didn't answer: tell this side and hang up.
+            setattr(self, role, leg)
+            await self._tell_and_hang_up(leg)
+            return
         if role == "caller":
             self.caller = leg
             leg.set_turn_handler(self._caller_turn)
@@ -102,6 +118,39 @@ class Bridge:
         for interpreter in (self._to_agent, self._to_caller):
             if interpreter:
                 await interpreter.drain()
+
+    async def leg_unavailable(self, role: str, status: str) -> None:
+        """Twilio's final status for the call we placed to `role` ("agent" or "caller").
+
+        Busy, no answer, failed or canceled (or completed without that side ever
+        joining): tell the other side and hang it up. If the other side hasn't
+        joined yet, that happens when it does.
+        """
+        if self.ended or self.connected or self.unanswered:
+            return
+        joined = self.agent if role == "agent" else self.caller
+        if status not in UNANSWERED and not (status == "completed" and joined is None):
+            return
+        self.unanswered = role
+        log.info("bridge %s: the %s didn't answer (%s)", self.id, role, status)
+        other = self.caller if role == "agent" else self.agent
+        if other is not None:
+            await self._tell_and_hang_up(other)
+
+    async def _tell_and_hang_up(self, leg: PhoneLeg) -> None:
+        if leg is self.caller:
+            pipeline, text = self.agent_to_caller, self.unavailable_message
+        else:
+            pipeline, text = self.caller_to_agent, self.caller_unreachable_message
+        if text:
+            await self._speak(leg, pipeline.tts, text, pipeline.target)
+            await leg.wait_until_played(self.play_wait_s)
+        self.ended = True
+        if self._hang_up and leg.call_sid and not leg.ended.is_set():
+            try:
+                await self._hang_up(leg.call_sid)
+            except Exception as exc:  # noqa: BLE001  (hanging up must never crash the server)
+                log.warning("bridge %s: couldn't hang up %s: %s", self.id, leg.call_sid, exc)
 
     async def leg_ended(self, role: str) -> None:
         """One side hung up: stop translating and hang up the other side."""

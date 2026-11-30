@@ -39,9 +39,25 @@ class TwilioClient:
             raise TwilioError(f"Twilio {response.status_code}: {message}")
         return response.json()
 
-    async def create_call(self, to: str, from_: str, twiml: str) -> str:
-        """Place an outbound call that runs `twiml` when answered. Returns the call SID."""
-        body = await self._post("/Calls.json", {"To": to, "From": from_, "Twiml": twiml})
+    async def create_call(
+        self,
+        to: str,
+        from_: str,
+        twiml: str,
+        status_callback: str | None = None,
+        timeout_s: int | None = None,
+    ) -> str:
+        """Place an outbound call that runs `twiml` when answered. Returns the call SID.
+
+        `status_callback`: Twilio POSTs the call's final status (completed, busy,
+        no-answer, failed, canceled) there. `timeout_s`: stop ringing after this long.
+        """
+        form = {"To": to, "From": from_, "Twiml": twiml}
+        if status_callback:
+            form |= {"StatusCallback": status_callback, "StatusCallbackMethod": "POST"}
+        if timeout_s:
+            form["Timeout"] = str(timeout_s)
+        body = await self._post("/Calls.json", form)
         return body["sid"]
 
     async def hang_up(self, call_sid: str) -> None:

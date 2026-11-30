@@ -43,6 +43,8 @@ class PhoneLeg:
         self.call_sid: str | None = None
         self.parameters: dict = {}
         self.ended = asyncio.Event()
+        self._played = asyncio.Event()  # set while nothing we sent is still playing
+        self._played.set()
         self.barge_ins = 0
         self.noise_ignored = 0
 
@@ -63,6 +65,8 @@ class PhoneLeg:
             await self._detected(self._detector.feed(self._resample_in.process(pcm8k)))
         elif isinstance(event, twilio.Mark):
             self._pending_marks.discard(event.name)
+            if not self._pending_marks:
+                self._played.set()
         elif isinstance(event, twilio.Stop):
             await self._detected(self._detector.flush())
             self.ended.set()
@@ -93,11 +97,29 @@ class PhoneLeg:
         self._marks_sent += 1
         name = f"play-{self._marks_sent}"
         self._pending_marks.add(name)
+        self._played.clear()
         await self._send(twilio.mark_message(self.stream_sid, name))
         return name
+
+    async def wait_until_played(self, timeout: float) -> bool:
+        """Wait until the caller has heard everything we sent (or the call ended).
+
+        Returns False if that takes longer than `timeout` seconds, for example
+        because Twilio never echoed the mark.
+        """
+        if self._played.is_set() or self.ended.is_set():
+            return True
+        waits = [asyncio.create_task(self._played.wait()), asyncio.create_task(self.ended.wait())]
+        done, pending = await asyncio.wait(
+            waits, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in pending:
+            task.cancel()
+        return bool(done)
 
     async def clear(self) -> None:
         """Stop playing: Twilio drops any of our audio it hasn't played yet."""
         if self.stream_sid is not None:
             await self._send(twilio.clear_message(self.stream_sid))
         self._pending_marks.clear()
+        self._played.set()

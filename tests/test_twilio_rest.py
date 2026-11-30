@@ -30,6 +30,22 @@ async def test_create_call_posts_to_from_and_twiml_with_basic_auth():
     assert form == {"To": ["+919800000000"], "From": ["+15550000000"], "Twiml": ["<Response/>"]}
 
 
+async def test_create_call_can_ask_for_the_final_status_and_a_ring_timeout():
+    transport, seen = mock()
+    client = TwilioClient("AC1", "t", transport=transport)
+    await client.create_call(
+        "+91",
+        "+1",
+        "<Response/>",
+        status_callback="https://x/twilio/call-status?bridge=b&role=agent",
+        timeout_s=30,
+    )
+    form = parse_qs(seen[0].content.decode())
+    assert form["StatusCallback"] == ["https://x/twilio/call-status?bridge=b&role=agent"]
+    assert form["StatusCallbackMethod"] == ["POST"]
+    assert form["Timeout"] == ["30"]
+
+
 async def test_hang_up_sets_status_completed():
     transport, seen = mock(200)
     await TwilioClient("AC1", "t", transport=transport).hang_up("CA9")

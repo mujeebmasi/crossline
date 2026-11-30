@@ -86,3 +86,4 @@ shows Bolna's number, so the summary is matched by timing.)
 | `Provider error ... invalid credentials` | Wrong or missing `SARVAM_API_KEY` |
 | Twilio error "number is not verified" | Verify the number in the Twilio console (trial accounts) |
 | Translation cuts in while you're still talking | You paused for more than 0.5 s; pause settings can be tuned |
+| Caller hears "no one is available" and the call ends | The agent didn't answer within `CROSSLINE_RING_TIMEOUT_S` (30 s), was busy, or the call failed; the server log says which |

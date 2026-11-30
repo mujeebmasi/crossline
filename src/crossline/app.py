@@ -6,6 +6,9 @@ POST /twilio/voice         An incoming call. Bridge mode (agent number and Twili
                            words translated back).
 WS   /twilio/stream        A call's audio. Twilio passes the bridge ID and role
                            ("caller" or "agent") as stream parameters.
+POST /twilio/call-status   Twilio's final status for a call Crossline placed. If
+                           that person didn't answer, the other side hears a
+                           short message and is hung up.
 POST /bolna/pre-transfer   A transfer summary from the AI agent, used to brief
                            the human agent.
 POST /bridge/start         Crossline phones both people itself (handy for testing
@@ -73,14 +76,15 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
     app.state.briefings = BriefingStore(settings.briefing_max_age_s)
     background: set[asyncio.Task] = set()
 
-    def stream_url(request: Request) -> str:
+    def public_base(request: Request) -> str:
+        """Where Twilio reaches this server, e.g. https://abc.ngrok-free.app."""
         if settings.public_url:
-            base = settings.public_url.rstrip("/")
-            base = base.replace("https://", "wss://").replace("http://", "ws://")
-        else:
-            host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-            base = f"wss://{host}"
-        return base + "/twilio/stream"
+            return settings.public_url.rstrip("/")
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+        return f"https://{host}"
+
+    def stream_url(base: str) -> str:
+        return base.replace("https://", "wss://").replace("http://", "ws://") + "/twilio/stream"
 
     def new_bridge(briefing: str | None) -> Bridge:
         bridge_id = uuid.uuid4().hex[:12]
@@ -94,20 +98,25 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             briefing=briefing,
             hold_message=settings.hold_message,
             hang_up=twilio_client.hang_up,
+            unavailable_message=settings.unavailable_message,
+            caller_unreachable_message=settings.caller_unreachable_message,
         )
         app.state.bridges[bridge_id] = bridge
         return bridge
 
-    async def place_call(bridge_id: str, role: str, number: str, url: str) -> None:
+    async def place_call(bridge: Bridge, role: str, number: str, base: str) -> None:
         try:
             sid = await twilio_client.create_call(
                 to=number,
                 from_=settings.twilio_number,
-                twiml=stream_twiml(url, {"bridge": bridge_id, "role": role}),
+                twiml=stream_twiml(stream_url(base), {"bridge": bridge.id, "role": role}),
+                status_callback=f"{base}/twilio/call-status?bridge={bridge.id}&role={role}",
+                timeout_s=settings.ring_timeout_s,
             )
-            log.info("bridge %s: calling the %s (call %s)", bridge_id, role, sid)
-        except Exception as exc:  # noqa: BLE001  (logged; the other side may be on hold)
-            log.warning("bridge %s: couldn't call the %s: %s", bridge_id, role, exc)
+            log.info("bridge %s: calling the %s (call %s)", bridge.id, role, sid)
+        except Exception as exc:  # noqa: BLE001  (logged; the other side is told)
+            log.warning("bridge %s: couldn't call the %s: %s", bridge.id, role, exc)
+            await bridge.leg_unavailable(role, "failed")
 
     def in_background(coroutine) -> None:
         task = asyncio.create_task(coroutine)
@@ -125,15 +134,24 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             app.state.briefings.put(text, caller_number)
         return {"stored": bool(text)}
 
+    @app.post("/twilio/call-status")
+    async def twilio_call_status(request: Request) -> dict:
+        bridge = app.state.bridges.get(request.query_params.get("bridge"))
+        role = request.query_params.get("role")
+        if bridge is not None and role in ("agent", "caller"):
+            form = await request.form()
+            await bridge.leg_unavailable(role, str(form.get("CallStatus", "")))
+        return {"ok": True}
+
     @app.post("/twilio/voice")
     async def twilio_voice(request: Request) -> Response:
-        url = stream_url(request)
+        base = public_base(request)
         if not settings.bridge_mode:
-            return Response(stream_twiml(url), media_type="application/xml")
+            return Response(stream_twiml(stream_url(base)), media_type="application/xml")
         form = await request.form()
         bridge = new_bridge(app.state.briefings.take(form.get("From")))
-        in_background(place_call(bridge.id, "agent", settings.agent_number, url))
-        twiml = stream_twiml(url, {"bridge": bridge.id, "role": "caller"})
+        in_background(place_call(bridge, "agent", settings.agent_number, base))
+        twiml = stream_twiml(stream_url(base), {"bridge": bridge.id, "role": "caller"})
         return Response(twiml, media_type="application/xml")
 
     @app.post("/bridge/start")
@@ -149,9 +167,9 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             raise HTTPException(422, "caller_number is required")
         agent_number = body.get("agent_number") or settings.agent_number
         bridge = new_bridge(body.get("briefing"))
-        url = stream_url(request)
-        in_background(place_call(bridge.id, "caller", caller_number, url))
-        in_background(place_call(bridge.id, "agent", agent_number, url))
+        base = public_base(request)
+        in_background(place_call(bridge, "caller", caller_number, base))
+        in_background(place_call(bridge, "agent", agent_number, base))
         return {"bridge_id": bridge.id}
 
     @app.websocket("/twilio/stream")

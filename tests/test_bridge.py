@@ -121,3 +121,75 @@ async def test_when_one_side_hangs_up_the_other_is_hung_up():
     await bridge.leg_ended("agent")  # second end is ignored
     assert hung_up == ["CAA"] and bridge.ended
     await asyncio.sleep(0)
+
+
+# ---- the other person never answers ----------------------------------------
+
+
+def unanswered_bridge(**kwargs):
+    hung_up = []
+
+    async def hang_up(call_sid):
+        hung_up.append(call_sid)
+
+    kwargs = {
+        "unavailable_message": "evaru andubaatulo leru",
+        "caller_unreachable_message": "The caller couldn't be reached.",
+        "hang_up": hang_up,
+        "play_wait_s": 0.05,  # no mark is echoed in these tests
+        **kwargs,
+    }
+    bridge, to_agent_tts, to_caller_tts = make_bridge(**kwargs)
+    return bridge, to_agent_tts, to_caller_tts, hung_up
+
+
+async def test_agent_no_answer_tells_the_caller_and_hangs_up():
+    bridge, _, to_caller_tts, hung_up = unanswered_bridge()
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    await bridge.leg_unavailable("agent", "no-answer")
+    assert to_caller_tts.said[-1] == ("evaru andubaatulo leru", "te")
+    assert hung_up == ["CAC"] and bridge.ended
+
+
+async def test_no_answer_before_the_caller_joins_is_handled_when_they_join():
+    bridge, _, to_caller_tts, hung_up = unanswered_bridge(hold_message="dayachesi aagandi")
+    await bridge.leg_unavailable("agent", "busy")
+    assert hung_up == []
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    assert to_caller_tts.said == [("evaru andubaatulo leru", "te")]  # no hold message
+    assert hung_up == ["CAC"] and bridge.ended
+
+
+async def test_caller_unreachable_tells_the_agent_in_english():
+    bridge, to_agent_tts, _, hung_up = unanswered_bridge(briefing="Order is late.")
+    agent, _ = await new_leg("A")
+    await bridge.attach("agent", agent)
+    await bridge.leg_unavailable("caller", "failed")
+    assert to_agent_tts.said[-1] == ("The caller couldn't be reached.", "en")
+    assert hung_up == ["CAA"] and bridge.ended
+
+
+async def test_unavailable_is_ignored_once_connected_or_after_a_normal_end():
+    bridge, to_agent_tts, to_caller_tts, hung_up = unanswered_bridge()
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    await bridge.leg_unavailable("agent", "completed")
+    await bridge.leg_unavailable("agent", "no-answer")
+    assert hung_up == [] and not bridge.ended
+    assert ("evaru andubaatulo leru", "te") not in to_caller_tts.said
+
+
+async def test_completed_counts_only_if_that_side_never_joined_and_acts_once():
+    bridge, _, to_caller_tts, hung_up = unanswered_bridge()
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    await bridge.leg_unavailable("agent", "ringing")  # not a final status
+    assert hung_up == []
+    await bridge.leg_unavailable("agent", "completed")  # agent never joined
+    await bridge.leg_unavailable("agent", "completed")  # duplicate report
+    assert hung_up == ["CAC"]
+    assert to_caller_tts.said.count(("evaru andubaatulo leru", "te")) == 1

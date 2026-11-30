@@ -1,6 +1,7 @@
 """A phone leg turns Twilio audio into finished turns, plays speech back in 20 ms
 pieces with a mark, and clears playback when the caller interrupts."""
 
+import asyncio
 import base64
 import json
 
@@ -61,6 +62,33 @@ async def test_playing_stops_when_twilio_echoes_the_mark():
     name = await leg.play(b"\x00\x00" * 1600, 16000)
     await leg.handle(json.dumps({"event": "mark", "mark": {"name": name}}))
     assert not leg.playing
+
+
+async def test_wait_until_played_returns_once_the_mark_is_echoed():
+    leg = PhoneLeg(Wire().send)
+    await leg.handle(start_message())
+    name = await leg.play(b"\x00\x00" * 1600, 16000)
+    waiting = asyncio.create_task(leg.wait_until_played(1.0))
+    await asyncio.sleep(0)
+    assert not waiting.done()
+    await leg.handle(json.dumps({"event": "mark", "mark": {"name": name}}))
+    assert await waiting is True
+
+
+async def test_wait_until_played_gives_up_after_the_timeout():
+    leg = PhoneLeg(Wire().send)
+    await leg.handle(start_message())
+    await leg.play(b"\x00\x00" * 1600, 16000)
+    assert await leg.wait_until_played(0.05) is False
+
+
+async def test_wait_until_played_is_true_at_once_when_nothing_plays_or_the_call_ended():
+    leg = PhoneLeg(Wire().send)
+    await leg.handle(start_message())
+    assert await leg.wait_until_played(0.05) is True
+    await leg.play(b"\x00\x00" * 1600, 16000)
+    await leg.handle(json.dumps({"event": "stop", "stop": {}}))
+    assert await leg.wait_until_played(0.05) is True
 
 
 async def test_caller_interrupting_playback_sends_clear():

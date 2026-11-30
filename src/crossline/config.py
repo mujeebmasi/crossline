@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     # Played to the caller (in their language) while the agent's phone rings.
     # Native speakers: please check this sentence.
     hold_message: str | None = "దయచేసి వేచి ఉండండి, మిమ్మల్ని మా బృందంతో కలుపుతున్నాము."
+    # Played to the caller (in their language) if the agent is busy, doesn't answer
+    # or the call fails; then the caller is hung up. Native speakers: please check.
+    unavailable_message: str | None = "క్షమించండి, ప్రస్తుతం ఎవరూ అందుబాటులో లేరు. మేము మీకు తిరిగి కాల్ చేస్తాము."
+    # Played to the agent (in their language) if the caller can't be reached
+    # (only when Crossline phones the caller itself, with POST /bridge/start).
+    caller_unreachable_message: str | None = "Sorry, the caller couldn't be reached. Goodbye."
+    ring_timeout_s: int = 30  # stop ringing a phone Crossline calls after this long
     briefing_max_age_s: float = 120.0  # a transfer summary older than this isn't used
     # Required in the X-Crossline-Token header to start calls with POST /bridge/start.
     # Leave unset to turn that endpoint off (it places real, paid calls).

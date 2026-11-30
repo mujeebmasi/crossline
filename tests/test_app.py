@@ -63,12 +63,14 @@ BRIDGE = dict(
 )
 
 
-def bridge_client(**extra):
+def bridge_client(twilio_status=201, **extra):
     placed = []
 
     def handler(request):
         placed.append(parse_qs(request.content.decode()))
-        return httpx.Response(201, json={"sid": "CAagent"})
+        if twilio_status >= 300:
+            return httpx.Response(twilio_status, json={"message": "Number not reachable"})
+        return httpx.Response(twilio_status, json={"sid": "CAagent"})
 
     twilio_client = TwilioClient("AC1", "t", transport=httpx.MockTransport(handler))
     app = create_app(Settings(_env_file=None, **BRIDGE, **extra), twilio_client=twilio_client)
@@ -92,6 +94,45 @@ def test_incoming_call_opens_caller_stream_and_phones_the_agent():
     call = placed[0]
     assert call["To"] == ["+919800000001"] and call["From"] == ["+15550001111"]
     assert f'value="{bridge_id}"' in call["Twiml"][0] and 'value="agent"' in call["Twiml"][0]
+
+
+def test_agent_call_asks_twilio_for_its_final_status_and_rings_30_s():
+    client, app, placed = bridge_client()
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge_id,) = app.state.bridges
+    assert wait_for(lambda: placed)
+    assert placed[0]["StatusCallback"] == [
+        f"https://example.ngrok.app/twilio/call-status?bridge={bridge_id}&role=agent"
+    ]
+    assert placed[0]["Timeout"] == ["30"]
+
+
+def test_agent_no_answer_reaches_the_bridge():
+    client, app, _ = bridge_client()
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge_id,) = app.state.bridges
+    bridge = app.state.bridges[bridge_id]
+    assert bridge.unavailable_message.startswith("క్షమించండి")  # Telugu default
+    response = client.post(
+        f"/twilio/call-status?bridge={bridge_id}&role=agent", data={"CallStatus": "no-answer"}
+    )
+    assert response.status_code == 200 and response.json() == {"ok": True}
+    assert bridge.unanswered == "agent"
+
+
+def test_status_for_an_unknown_bridge_is_ignored():
+    client, _, _ = bridge_client()
+    response = client.post(
+        "/twilio/call-status?bridge=nope&role=agent", data={"CallStatus": "busy"}
+    )
+    assert response.status_code == 200 and response.json() == {"ok": True}
+
+
+def test_a_call_that_cant_be_placed_counts_as_failed():
+    client, app, _ = bridge_client(twilio_status=400)
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge,) = app.state.bridges.values()
+    assert wait_for(lambda: bridge.unanswered == "agent")
 
 
 def test_transfer_summary_becomes_the_agents_briefing():
