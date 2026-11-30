@@ -241,3 +241,15 @@ def test_bridge_start_rejects_a_wrong_token_and_is_off_without_one():
     off, _, _ = bridge_client()
     assert off.post("/bridge/start", json={"caller_number": "+91"}).status_code == 404
     assert placed == []
+
+
+def test_the_demo_and_the_bridge_hear_the_caller_the_same_way():
+    from crossline.app import caller_pipeline
+    from crossline.providers.sarvam import SarvamSpeechTranslate
+
+    settings = Settings(_env_file=None, caller_stt="sarvam-translate", detect_caller_language=True)
+    pipeline = caller_pipeline(settings)
+    assert isinstance(pipeline.stt, SarvamSpeechTranslate)  # one step: speech -> English
+    assert pipeline.stt_language == "auto"  # Telugu, Hindi or Urdu
+    assert (pipeline.source, pipeline.target) == ("te", "en")
+    assert caller_pipeline(Settings(_env_file=None)).stt_language == "te"  # default: fixed

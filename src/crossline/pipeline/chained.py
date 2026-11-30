@@ -44,15 +44,19 @@ class ChainedPipeline:
         source: str,
         target: str,
         context_turns: int = 3,
+        stt_language: str | None = None,
     ) -> None:
         self.stt, self.translator, self.tts = stt, translator, tts
         self.source, self.target = source, target
+        # What speech-to-text listens for: "auto" detects it (callers mix Telugu,
+        # Hindi and Urdu). Defaults to the source language.
+        self.stt_language = stt_language or source
         # The last few translations give the translator context ("he", "that order").
         self._context: deque[str] = deque(maxlen=context_turns)
 
     async def translate_turn(self, pcm16: bytes, sample_rate: int) -> TurnResult:
         start = time.perf_counter()
-        transcript = await self.stt.transcribe(pcm16, sample_rate, self.source)
+        transcript = await self.stt.transcribe(pcm16, sample_rate, self.stt_language)
         stt_ms = _ms_since(start)
 
         text = transcript.text.strip()
@@ -66,8 +70,10 @@ class ChainedPipeline:
             translated, translate_ms = text, 0.0
         else:
             start = time.perf_counter()
+            heard = transcript.language
+            source = heard if heard and heard != "auto" else self.source  # what was said
             translated = await self.translator.translate(
-                text, self.source, self.target, context=list(self._context)
+                text, source, self.target, context=list(self._context)
             )
             translate_ms = _ms_since(start)
 

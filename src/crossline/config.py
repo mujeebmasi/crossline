@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     twilio_auth_token: str | None = None
     twilio_number: str | None = None  # your Twilio number, used as caller ID for the agent call
     caller_stt: str | None = None  # optional override for the caller -> agent direction
+    # Let speech-to-text detect the caller's language (callers mix Telugu, Hindi and
+    # Urdu). Replies to the caller are still spoken in source_language.
+    detect_caller_language: bool = False
     # Played to the caller (in their language) while the agent's phone rings.
     # Native speakers: please check this sentence.
     hold_message: str | None = "దయచేసి వేచి ఉండండి, మిమ్మల్ని మా బృందంతో కలుపుతున్నాము."

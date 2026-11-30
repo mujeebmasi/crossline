@@ -75,3 +75,35 @@ async def test_skips_translation_when_stt_already_outputs_the_target_language():
     result = await p.translate_turn(AUDIO, 16000)
     assert result.translated_text == "my order hasn't come"
     assert result.timings.translate_ms == 0
+
+
+class HeardHindi(FakeSpeechToText):
+    """Listens in whatever language it's asked for, and reports it heard Hindi."""
+
+    def __init__(self) -> None:
+        super().__init__("khana khaya kya")
+        self.asked: list[str] = []
+
+    async def transcribe(self, pcm16, sample_rate, language):
+        self.asked.append(language)
+        transcript = await super().transcribe(pcm16, sample_rate, language)
+        return type(transcript)(text=transcript.text, language="hi")
+
+
+class SpyTranslator(FakeTranslator):
+    def __init__(self) -> None:
+        super().__init__({"khana khaya kya": "did you eat?"})
+        self.sources: list[str] = []
+
+    async def translate(self, text, source, target, context=None):
+        self.sources.append(source)
+        return await super().translate(text, source, target, context)
+
+
+async def test_detected_language_is_what_gets_translated():
+    stt, translator = HeardHindi(), SpyTranslator()
+    p = ChainedPipeline(stt, translator, FakeTextToSpeech(), "te", "en", stt_language="auto")
+    result = await p.translate_turn(AUDIO, 16000)
+    assert stt.asked == ["auto"]  # listen for any language
+    assert translator.sources == ["hi"]  # translate from what was actually said
+    assert result.translated_text == "did you eat?"

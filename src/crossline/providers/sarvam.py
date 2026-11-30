@@ -39,6 +39,11 @@ LANGUAGE_CODES = {
 }
 
 
+def _short_language(sarvam_code: str | None) -> str | None:
+    """ "hi-IN" -> "hi" (None if Sarvam detected nothing or something we don't know)."""
+    return next((short for short, full in LANGUAGE_CODES.items() if full == sarvam_code), None)
+
+
 def sarvam_language(code: str) -> str:
     if code == "auto":
         return "unknown"
@@ -115,7 +120,12 @@ class SarvamSpeechToText(SpeechToText):
             data["keyterms"] = self.keyterms[:50]  # Sarvam allows up to 50
         files = {"file": ("audio.wav", pcm16_to_wav(pcm16, sample_rate), "audio/wav")}
         body = await self._client.post("/speech-to-text", data=data, files=files)
-        output_language = "en" if self.mode == "translate" else language
+        if self.mode == "translate":
+            output_language = "en"
+        elif language == "auto":  # Sarvam detected it: report what was actually said
+            output_language = _short_language(body.get("language_code")) or "auto"
+        else:
+            output_language = language
         return Transcript(text=body.get("transcript") or "", language=output_language)
 
 

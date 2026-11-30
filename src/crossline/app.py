@@ -46,13 +46,32 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s
 log = logging.getLogger("crossline.app")
 
 
-def build_pipeline(settings: Settings, source: str, target: str, stt: str | None = None):
+def build_pipeline(
+    settings: Settings,
+    source: str,
+    target: str,
+    stt: str | None = None,
+    stt_language: str | None = None,
+):
     return ChainedPipeline(
         create("stt", stt or settings.stt),
         create("translator", settings.translator),
         create("tts", settings.tts),
         source=source,
         target=target,
+        stt_language=stt_language,
+    )
+
+
+def caller_pipeline(settings: Settings) -> ChainedPipeline:
+    """Caller -> agent: the fast speech-to-English path (caller_stt) if set, listening
+    for any language when detect_caller_language is on. The demo uses it too."""
+    return build_pipeline(
+        settings,
+        settings.source_language,
+        settings.target_language,
+        stt=settings.caller_stt,
+        stt_language="auto" if settings.detect_caller_language else None,
     )
 
 
@@ -91,9 +110,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         caller_language, agent_language = settings.source_language, settings.target_language
         bridge = Bridge(
             bridge_id,
-            caller_to_agent=build_pipeline(
-                settings, caller_language, agent_language, settings.caller_stt
-            ),
+            caller_to_agent=caller_pipeline(settings),
             agent_to_caller=build_pipeline(settings, agent_language, caller_language),
             briefing=briefing,
             hold_message=settings.hold_message,
@@ -185,10 +202,10 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                 state["bridge"], state["role"] = bridge, start.custom_parameters.get("role")
                 await bridge.attach(state["role"], leg)
             else:
-                pipeline = build_pipeline(
-                    settings, settings.source_language, settings.target_language
+                # Same path as a real caller, so demo numbers match the bridge.
+                state["interpreter"] = Interpreter(
+                    caller_pipeline(settings), output=leg, name="demo"
                 )
-                state["interpreter"] = Interpreter(pipeline, output=leg, name="demo")
                 leg.set_turn_handler(state["interpreter"].on_turn)
 
         leg = PhoneLeg(websocket.send_text, on_start=on_start)
