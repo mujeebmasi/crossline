@@ -47,6 +47,7 @@ class PhoneLeg:
         self._played.set()
         self.barge_ins = 0
         self.noise_ignored = 0
+        self.interruptible = True  # False: talking doesn't stop our audio (closing messages)
 
     @property
     def playing(self) -> bool:
@@ -76,7 +77,7 @@ class PhoneLeg:
 
     async def _detected(self, events) -> None:
         for event in events:
-            if isinstance(event, SpeechStarted) and self.playing:
+            if isinstance(event, SpeechStarted) and self.playing and self.interruptible:
                 await self.clear()
                 self.barge_ins += 1
             elif isinstance(event, TurnEnded) and self._on_turn:

@@ -10,6 +10,7 @@ either side hangs up, the other side is hung up too. If one side never answers
 (busy, no answer, failed), the other side hears a short message and is hung up.
 """
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
@@ -52,6 +53,7 @@ class Bridge:
         self._to_agent: Interpreter | None = None
         self._to_caller: Interpreter | None = None
         self.unanswered: str | None = None  # the role that never joined, if any
+        self.closing: asyncio.Task | None = None  # closing message + hang-up, if running
         self.ended = False
 
     @property
@@ -67,16 +69,19 @@ class Bridge:
 
     async def attach(self, role: str, leg: PhoneLeg) -> None:
         if self.unanswered and role != self.unanswered and not self.ended:
-            # The other side already didn't answer: tell this side and hang up.
+            # The other side already didn't answer: tell this side and hang up. In
+            # the background, so the caller's stream keeps being read (marks, stop).
             setattr(self, role, leg)
-            await self._tell_and_hang_up(leg)
+            self.closing = asyncio.create_task(self._tell_and_hang_up(leg))
             return
         if role == "caller":
             self.caller = leg
             leg.set_turn_handler(self._caller_turn)
             if self.agent is None and self.hold_message:
                 tts = self.agent_to_caller.tts
-                await self._speak(leg, tts, self.hold_message, self.agent_to_caller.target)
+                await self._speak(
+                    leg, tts, self.hold_message, self.agent_to_caller.target, unless_closing=True
+                )
         elif role == "agent":
             self.agent = leg
             leg.set_turn_handler(self._agent_turn)
@@ -96,13 +101,28 @@ class Bridge:
             await self._to_agent.on_turn(turn)
         log.info("bridge %s connected (%d waiting turns)", self.id, len(waiting))
 
-    async def _speak(self, leg: PhoneLeg, tts: TextToSpeech, text: str, language: str) -> None:
+    async def _speak(
+        self,
+        leg: PhoneLeg,
+        tts: TextToSpeech,
+        text: str,
+        language: str,
+        unless_closing: bool = False,
+    ) -> float:
+        """Say `text` on `leg`. Returns how long the audio lasts, in seconds (0 if not played).
+
+        `unless_closing`: skip it if, while the audio was being made, one side
+        turned out not to answer (so "please wait" never follows "sorry").
+        """
         try:
             speech = await tts.synthesize(text, language)
         except ProviderError as exc:
             log.warning("bridge %s: couldn't speak %r: %s", self.id, text, exc)
-            return
+            return 0.0
+        if unless_closing and (self.unanswered or self.ended):
+            return 0.0
         await leg.play(speech.pcm16, speech.sample_rate)
+        return len(speech.pcm16) / 2 / speech.sample_rate
 
     async def _caller_turn(self, turn: TurnEnded) -> None:
         if self._to_agent:
@@ -143,8 +163,10 @@ class Bridge:
         else:
             pipeline, text = self.caller_to_agent, self.caller_unreachable_message
         if text:
-            await self._speak(leg, pipeline.tts, text, pipeline.target)
-            await leg.wait_until_played(self.play_wait_s)
+            leg.interruptible = False  # "hello?" must not cut off why the call is ending
+            await leg.clear()  # drop the rest of the hold message
+            seconds = await self._speak(leg, pipeline.tts, text, pipeline.target)
+            await leg.wait_until_played(seconds + self.play_wait_s)
         self.ended = True
         if self._hang_up and leg.call_sid and not leg.ended.is_set():
             try:

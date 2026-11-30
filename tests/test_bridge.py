@@ -158,6 +158,7 @@ async def test_no_answer_before_the_caller_joins_is_handled_when_they_join():
     assert hung_up == []
     caller, _ = await new_leg("C")
     await bridge.attach("caller", caller)
+    await bridge.closing  # runs in the background so the caller's stream keeps being read
     assert to_caller_tts.said == [("evaru andubaatulo leru", "te")]  # no hold message
     assert hung_up == ["CAC"] and bridge.ended
 
@@ -181,6 +182,62 @@ async def test_unavailable_is_ignored_once_connected_or_after_a_normal_end():
     await bridge.leg_unavailable("agent", "no-answer")
     assert hung_up == [] and not bridge.ended
     assert ("evaru andubaatulo leru", "te") not in to_caller_tts.said
+
+
+async def test_caller_talking_over_the_closing_message_doesnt_cut_it_off():
+    bridge, _, _, hung_up = unanswered_bridge(play_wait_s=0.3)
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    closing = asyncio.create_task(bridge.leg_unavailable("agent", "no-answer"))
+    await asyncio.sleep(0.01)  # the closing message is playing
+    await talk(caller)  # "hello?"
+    await asyncio.sleep(0.05)
+    assert hung_up == []  # still waiting for the message to finish
+    await closing
+    assert hung_up == ["CAC"]
+
+
+async def test_closing_message_replaces_the_hold_message_and_is_heard_in_full():
+    bridge, _, _, hung_up = unanswered_bridge(hold_message="dayachesi aagandi")
+    caller, wire = await new_leg("C")
+    await bridge.attach("caller", caller)  # hold message playing, no mark echoed yet
+    hold_end = len(wire.sent)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    await bridge.leg_unavailable("agent", "busy")
+    elapsed = loop.time() - started
+    assert wire.sent[hold_end]["event"] == "clear"  # rest of the hold message dropped first
+    assert elapsed >= 0.22  # waited at least as long as the message (22 chars x 10 ms)
+    assert hung_up == ["CAC"]
+
+
+async def test_hold_message_is_dropped_if_no_one_answered_while_it_was_prepared():
+    gate = asyncio.Event()
+
+    class SlowHoldTTS(SpyTTS):
+        async def synthesize(self, text, language):
+            if text == "dayachesi aagandi":
+                await gate.wait()
+            return await super().synthesize(text, language)
+
+    bridge, _, _, hung_up = unanswered_bridge(hold_message="dayachesi aagandi")
+    bridge.agent_to_caller.tts = SlowHoldTTS()
+    caller, _ = await new_leg("C")
+    played = []
+    real_play = caller.play
+
+    async def spy_play(pcm16, sample_rate):
+        played.append(len(pcm16))
+        return await real_play(pcm16, sample_rate)
+
+    caller.play = spy_play
+    attaching = asyncio.create_task(bridge.attach("caller", caller))
+    await asyncio.sleep(0)  # hold message is being prepared
+    await bridge.leg_unavailable("agent", "busy")
+    gate.set()
+    await attaching
+    assert len(played) == 1  # only the closing message, never "please wait" after it
+    assert hung_up == ["CAC"]
 
 
 async def test_completed_counts_only_if_that_side_never_joined_and_acts_once():

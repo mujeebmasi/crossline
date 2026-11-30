@@ -135,6 +135,38 @@ def test_a_call_that_cant_be_placed_counts_as_failed():
     assert wait_for(lambda: bridge.unanswered == "agent")
 
 
+def stream_start(bridge_id, role, sid):
+    return json.dumps(
+        {
+            "event": "start",
+            "start": {
+                "streamSid": sid,
+                "callSid": "CA" + sid,
+                "customParameters": {"bridge": bridge_id, "role": role},
+            },
+        }
+    )
+
+
+def test_closing_message_hangs_up_once_heard_not_after_the_full_wait():
+    # Placing the agent's call fails at once, before the caller's stream starts.
+    client, app, placed = bridge_client(twilio_status=400)
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge_id,) = app.state.bridges
+    assert wait_for(lambda: app.state.bridges[bridge_id].unanswered == "agent")
+    with client.websocket_connect("/twilio/stream") as caller:
+        caller.send_text(stream_start(bridge_id, "caller", "C"))
+        got = []
+        while not any(m["event"] == "mark" for m in got):
+            got.append(json.loads(caller.receive_text()))
+        mark = next(m for m in got if m["event"] == "mark")
+        caller.send_text(
+            json.dumps({"event": "mark", "streamSid": "C", "mark": mark["mark"]})
+        )  # Twilio: the caller has heard it
+        hung_up = lambda: any(call.get("Status") == ["completed"] for call in placed)  # noqa: E731
+        assert wait_for(hung_up, seconds=3.0)  # not the 10 s safety wait
+
+
 def test_transfer_summary_becomes_the_agents_briefing():
     client, app, _ = bridge_client()
     stored = client.post(
