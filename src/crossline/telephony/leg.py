@@ -7,10 +7,18 @@ Twilio echoes each mark back once the audio before it has actually been played,
 so `playing` is true exactly while the caller can still hear our audio. If the
 caller starts speaking while we're playing, we send "clear" so Twilio drops the
 rest (barge-in).
+
+Echo guard: a phone's microphone often picks up its own speaker, so our audio
+comes back to us, quieter. While we play (and for a short tail after), sound
+below `echo_gate_level` is replaced with silence: echo can't cut the playback
+off or become a new sentence. Loud speech still gets through and interrupts.
+(The same approach as the WIGVO phone interpreter, ACL 2026.)
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
+
+import numpy as np
 
 from crossline.audio import mulaw
 from crossline.audio.resample import StreamingResampler
@@ -31,7 +39,12 @@ class PhoneLeg:
         on_turn: TurnHandler | None = None,
         detector: TurnDetector | None = None,
         on_start: StartHandler | None = None,
+        echo_gate_level: float = 0.03,  # RMS (full scale = 1.0); about -30 dBFS
+        echo_tail_ms: float = 500.0,  # keep guarding this long after playback ends
     ) -> None:
+        self.echo_gate_level, self.echo_tail_ms = echo_gate_level, echo_tail_ms
+        self._echo_tail_left_ms = 0.0
+        self.echo_blocked_ms = 0.0
         self._send = send
         self._on_turn = on_turn
         self._on_start = on_start
@@ -62,15 +75,30 @@ class PhoneLeg:
             if self._on_start:
                 await self._on_start(event)
         elif isinstance(event, twilio.Media):
-            pcm8k = mulaw.decode(event.mulaw)
+            pcm8k = self._guard_echo(mulaw.decode(event.mulaw))
             await self._detected(self._detector.feed(self._resample_in.process(pcm8k)))
         elif isinstance(event, twilio.Mark):
             self._pending_marks.discard(event.name)
             if not self._pending_marks:
                 self._played.set()
+                self._echo_tail_left_ms = self.echo_tail_ms
         elif isinstance(event, twilio.Stop):
             await self._detected(self._detector.flush())
             self.ended.set()
+
+    def _guard_echo(self, pcm8k: bytes) -> bytes:
+        """While our audio plays (or just finished), quiet sound is our own echo."""
+        frame_ms = len(pcm8k) / 2 / twilio.SAMPLE_RATE * 1000
+        if not self.playing:
+            if self._echo_tail_left_ms <= 0:
+                return pcm8k
+            self._echo_tail_left_ms -= frame_ms
+        samples = np.frombuffer(pcm8k, dtype="<i2").astype(np.float32) / 32768.0
+        level = float(np.sqrt(np.mean(np.square(samples)))) if samples.size else 0.0
+        if level >= self.echo_gate_level:
+            return pcm8k  # loud: a real person talking over us
+        self.echo_blocked_ms += frame_ms
+        return bytes(len(pcm8k))  # silence, so the turn detector keeps its timing
 
     def set_turn_handler(self, on_turn: TurnHandler | None) -> None:
         self._on_turn = on_turn

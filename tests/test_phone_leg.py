@@ -91,6 +91,55 @@ async def test_wait_until_played_is_true_at_once_when_nothing_plays_or_the_call_
     assert await leg.wait_until_played(0.05) is True
 
 
+ECHO = 0.02  # our own audio leaking back through the phone: speech-like but quieter
+
+
+async def test_quiet_sound_while_we_play_is_treated_as_echo():
+    turns = []
+
+    async def on_turn(turn):
+        turns.append(turn)
+
+    wire = Wire()
+    leg = PhoneLeg(wire.send, on_turn=on_turn)
+    await leg.handle(start_message())
+    await feed(leg, silence(400))
+    await leg.play(b"\x00\x10" * 32000, 16000)  # 2 s of translation playing
+    await feed(leg, speech(900, amplitude=ECHO) + silence(800))
+    assert wire.events("clear") == []  # playback is not cut off
+    assert turns == []  # and the echo is not translated as a new sentence
+    assert leg.echo_blocked_ms >= 800
+
+
+async def test_quiet_echo_right_after_playback_is_also_ignored():
+    turns = []
+
+    async def on_turn(turn):
+        turns.append(turn)
+
+    leg = PhoneLeg(Wire().send, on_turn=on_turn)
+    await leg.handle(start_message())
+    name = await leg.play(b"\x00\x10" * 1600, 16000)
+    await leg.handle(json.dumps({"event": "mark", "mark": {"name": name}}))  # just finished
+    await feed(leg, speech(400, amplitude=ECHO) + silence(800))  # the echo's tail
+    assert turns == []
+
+
+async def test_quiet_speech_is_heard_normally_when_we_are_not_playing():
+    turns = []
+
+    async def on_turn(turn):
+        turns.append(turn)
+
+    leg = PhoneLeg(Wire().send, on_turn=on_turn)
+    await leg.handle(start_message())
+    name = await leg.play(b"\x00\x10" * 1600, 16000)
+    await leg.handle(json.dumps({"event": "mark", "mark": {"name": name}}))
+    await feed(leg, silence(700))  # past the echo tail
+    await feed(leg, speech(900, amplitude=ECHO) + silence(800))  # a soft-spoken caller
+    assert len(turns) == 1 and leg.echo_blocked_ms < 600
+
+
 async def test_caller_interrupting_playback_sends_clear():
     wire = Wire()
     leg = PhoneLeg(wire.send)

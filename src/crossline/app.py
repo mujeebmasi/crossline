@@ -225,7 +225,14 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                     app.state.bridges.pop(bridge.id, None)
             if state["interpreter"]:
                 await state["interpreter"].close()
-            log.info("call %s (%s) ended", leg.call_sid, state["role"] or "demo")
+            log.info(
+                "call %s (%s) ended | echo blocked %.1f s, interruptions %d, noises ignored %d",
+                leg.call_sid,
+                state["role"] or "demo",
+                leg.echo_blocked_ms / 1000,
+                leg.barge_ins,
+                leg.noise_ignored,
+            )
 
     return app
 
