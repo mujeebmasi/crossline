@@ -160,6 +160,8 @@ class SarvamTextToSpeech(TextToSpeech):
         self.model, self.speaker, self.sample_rate, self.pace = model, speaker, sample_rate, pace
         self._client = _client(**client)
 
+    voices: dict[str, str] = {}  # language -> speaker, used when no speaker is given
+
     async def synthesize(self, text: str, language: str) -> Speech:
         payload = {
             "text": text,
@@ -168,9 +170,21 @@ class SarvamTextToSpeech(TextToSpeech):
             "speech_sample_rate": self.sample_rate,
             "pace": self.pace,
         }
-        if self.speaker:
-            payload["speaker"] = self.speaker
+        speaker = self.speaker or self.voices.get(language)
+        if speaker:
+            payload["speaker"] = speaker
         body = await self._client.post("/text-to-speech", json=payload)
         wav = b"".join(base64.b64decode(chunk) for chunk in body["audios"])
         pcm16, rate = wav_to_pcm16(wav)
         return Speech(pcm16=pcm16, sample_rate=rate)
+
+
+@register("tts", "sarvam-flash")
+class SarvamFlashTextToSpeech(SarvamTextToSpeech):
+    """Bulbul v4 Flash: faster first audio and a third cheaper than v3 (Sarvam's
+    figures). Its voices have their own names; v3 names like "shubh" don't work."""
+
+    voices = {"te": "kavitha_te_conversation"}  # other languages: Sarvam's default voice
+
+    def __init__(self, model: str = "bulbul:v4-flash", **settings):
+        super().__init__(model=model, **settings)

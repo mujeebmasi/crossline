@@ -12,6 +12,7 @@ import pytest
 from crossline.audio.wav import pcm16_to_wav
 from crossline.providers import sarvam as sarvam_module
 from crossline.providers.base import ProviderError
+from crossline.providers.registry import create
 from crossline.providers.sarvam import (
     SarvamSpeechToText,
     SarvamSpeechTranslate,
@@ -67,6 +68,19 @@ async def test_tts_decodes_base64_wav_audio():
     assert speech.pcm16 == pcm and speech.sample_rate == 16000
     sent = json.loads(seen[0].content)
     assert sent["speech_sample_rate"] == 16000 and sent["language_code"] == "en-IN"
+
+
+async def test_bulbul_v4_flash_uses_its_own_telugu_voice():
+    pcm = b"\x10\x00" * 800
+    audio = base64.b64encode(pcm16_to_wav(pcm, 16000)).decode()
+    transport, seen = _mock(lambda r: httpx.Response(200, json={"audios": [audio]}))
+    tts = create("tts", "sarvam-flash", api_key="k", transport=transport)
+    await tts.synthesize("మీ ఆర్డర్ నంబర్ ఏమిటి?", "te")
+    await tts.synthesize("What is your order number?", "en")
+    telugu, english = (json.loads(r.content) for r in seen)
+    assert telugu["model"] == "bulbul:v4-flash"
+    assert telugu["speaker"] == "kavitha_te_conversation"  # v3 names don't work on v4 Flash
+    assert "speaker" not in english  # Sarvam's default v4 voice speaks English
 
 
 async def test_no_key_means_no_auth_header(monkeypatch):
