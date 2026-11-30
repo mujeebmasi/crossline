@@ -1,6 +1,7 @@
 """Each translated turn records every stage from the speaker stopping to the
 translation being sent, and a call ends with a p50/p90 summary per stage."""
 
+import asyncio
 import json
 import logging
 
@@ -96,6 +97,26 @@ async def test_failed_turns_are_reported_in_the_summary(caplog):
     await interpreter.drain()
     await interpreter.close()
     assert any("1 turns" in r.message and "1 failed" in r.message for r in caplog.records)
+
+
+async def test_an_unexpected_error_skips_that_turn_but_keeps_translating():
+    class CrashingSpeechToText(FakeSpeechToText):
+        async def transcribe(self, pcm16, sample_rate, language):
+            raise RuntimeError("bad response shape")  # not a ProviderError
+
+    interpreter = Interpreter(pipeline(), output=await new_output_leg())
+    working = interpreter.pipeline
+    interpreter.pipeline = ChainedPipeline(
+        CrashingSpeechToText(), FakeTranslator(), FakeTextToSpeech(), "te", "en"
+    )
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    interpreter.pipeline = working
+    await interpreter.on_turn(turn())
+    await asyncio.wait_for(interpreter.drain(), timeout=1.0)
+    assert len(interpreter.records) == 1  # the next turn was still translated
+    assert interpreter.errors == ["RuntimeError: bad response shape"]
+    await interpreter.close()
 
 
 async def test_the_cold_first_turn_is_the_first_one_taken_even_without_words():

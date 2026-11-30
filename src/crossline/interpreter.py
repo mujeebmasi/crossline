@@ -111,8 +111,11 @@ class Interpreter:
             try:
                 await self._translate(turn, detected_at, held, first=self._taken == 1)
             except ProviderError as exc:
-                log.warning("translation failed: %s", exc)
+                log.warning("%s: translation failed: %s", self.name, exc)
                 self.errors.append(str(exc))
+            except Exception as exc:  # noqa: BLE001  (one bad turn must not silence the call)
+                log.exception("%s: unexpected error translating a turn", self.name)
+                self.errors.append(f"{type(exc).__name__}: {exc}")
             finally:
                 self._queue.task_done()
 
