@@ -28,7 +28,8 @@ class TurnRecord:
     turn_to_first_audio_ms: float  # turn detected -> first translated audio sent
     endpoint_ms: float = 0.0  # speaker stopped -> turn detected (the end-of-turn wait)
     queue_ms: float = 0.0  # turn detected -> translation started (waiting behind a turn)
-    first_turn: bool = False  # first translated turn in this direction (cold connections)
+    first_turn: bool = False  # the first turn this direction handled (cold connections)
+    held: bool = False  # said on hold, before the other person joined (kept out of stats)
 
     @property
     def speech_end_to_audio_ms(self) -> float:
@@ -41,23 +42,29 @@ def _percentile(values: list[float], p: float) -> float:
     return ordered[max(0, math.ceil(p * len(ordered)) - 1)]  # nearest rank
 
 
-def summarize(records: list[TurnRecord]) -> dict[str, dict[str, float]] | None:
-    """p50 and p90 of every stage over a call's turns (None if there were none)."""
+def summarize(records: list[TurnRecord], failed: int = 0) -> dict[str, dict[str, float]] | None:
+    """p50 and p90 of every stage over a call's turns (None if there were none).
+
+    Turns said on hold are counted but kept out of the stats: their wait is
+    the agent's phone ringing, not translation.
+    """
     if not records:
         return None
+    live = [r for r in records if not r.held] or records
     stages = {
-        "speech_end_to_audio": [r.speech_end_to_audio_ms for r in records],
-        "endpoint": [r.endpoint_ms for r in records],
-        "queue": [r.queue_ms for r in records],
-        "stt": [r.timings.stt_ms for r in records],
-        "translate": [r.timings.translate_ms for r in records],
-        "tts": [r.timings.tts_ms for r in records],
+        "speech_end_to_audio": [r.speech_end_to_audio_ms for r in live],
+        "endpoint": [r.endpoint_ms for r in live],
+        "queue": [r.queue_ms for r in live],
+        "stt": [r.timings.stt_ms for r in live],
+        "translate": [r.timings.translate_ms for r in live],
+        "tts": [r.timings.tts_ms for r in live],
     }
     summary = {
         name: {"p50": _percentile(v, 0.5), "p90": _percentile(v, 0.9)} for name, v in stages.items()
     }
-    summary["turns"] = {"count": len(records)}
-    first = next((r for r in records if r.first_turn), None)
+    held = sum(r.held for r in records)
+    summary["turns"] = {"count": len(records), "held": held, "failed": failed}
+    first = next((r for r in records if r.first_turn and not r.held), None)
     if first is not None:
         summary["first_turn"] = {"speech_end_to_audio": first.speech_end_to_audio_ms}
     return summary
@@ -68,8 +75,12 @@ def format_summary(name: str, summary: dict[str, dict[str, float]]) -> str:
         return f"{summary[stage]['p50']:.0f}/{summary[stage]['p90']:.0f}"
 
     first = summary.get("first_turn", {}).get("speech_end_to_audio")
+    turns = summary["turns"]
+    extra = "".join(
+        f", {turns[key]} {key}" for key in ("held", "failed") if turns.get(key)
+    )  # e.g. "3 turns, 1 held, 1 failed"
     return (
-        f"{name} summary: {summary['turns']['count']} turns | p50/p90 ms: "
+        f"{name} summary: {turns['count']} turns{extra} | p50/p90 ms: "
         f"speech end -> audio {span('speech_end_to_audio')} | endpoint {span('endpoint')}, "
         f"queue {span('queue')}, stt {span('stt')}, translate {span('translate')}, "
         f"tts {span('tts')}" + (f" | first turn {first:.0f} ms" if first is not None else "")
@@ -81,24 +92,33 @@ class Interpreter:
         self.pipeline, self.output, self.name = pipeline, output, name
         self.records: list[TurnRecord] = []
         self.errors: list[str] = []
-        self._queue: asyncio.Queue[tuple[TurnEnded, float]] = asyncio.Queue()
+        self._queue: asyncio.Queue[tuple[TurnEnded, float, bool]] = asyncio.Queue()
+        self._taken = 0  # turns taken off the queue so far
         self._worker = asyncio.create_task(self._run())
 
-    async def on_turn(self, turn: TurnEnded) -> None:
-        await self._queue.put((turn, time.perf_counter()))
+    async def on_turn(
+        self, turn: TurnEnded, detected_at: float | None = None, held: bool = False
+    ) -> None:
+        """Queue a finished turn. `detected_at` (perf_counter) defaults to now; pass
+        the original time for a turn that waited elsewhere (e.g. said on hold)."""
+        at = time.perf_counter() if detected_at is None else detected_at
+        await self._queue.put((turn, at, held))
 
     async def _run(self) -> None:
         while True:
-            turn, detected_at = await self._queue.get()
+            turn, detected_at, held = await self._queue.get()
+            self._taken += 1
             try:
-                await self._translate(turn, detected_at)
+                await self._translate(turn, detected_at, held, first=self._taken == 1)
             except ProviderError as exc:
                 log.warning("translation failed: %s", exc)
                 self.errors.append(str(exc))
             finally:
                 self._queue.task_done()
 
-    async def _translate(self, turn: TurnEnded, detected_at: float) -> None:
+    async def _translate(
+        self, turn: TurnEnded, detected_at: float, held: bool, first: bool
+    ) -> None:
         queue_ms = round((time.perf_counter() - detected_at) * 1000, 1)
         result = await self.pipeline.translate_turn(turn.pcm16, turn.sample_rate)
         if result.speech is None:
@@ -112,7 +132,8 @@ class Interpreter:
             first_audio_ms,
             endpoint_ms=turn.endpoint_ms,
             queue_ms=queue_ms,
-            first_turn=not self.records,
+            first_turn=first,
+            held=held,
         )
         self.records.append(record)
         log.info(
@@ -128,7 +149,7 @@ class Interpreter:
             record.timings.translate_ms,
             record.timings.tts_ms,
             first_audio_ms - queue_ms - record.timings.total_ms,
-            " | first turn" if record.first_turn else "",
+            (" | first turn" if record.first_turn else "") + (" | said on hold" if held else ""),
         )
 
     async def drain(self) -> None:
@@ -137,6 +158,8 @@ class Interpreter:
 
     async def close(self) -> None:
         self._worker.cancel()
-        summary = summarize(self.records)
+        summary = summarize(self.records, failed=len(self.errors))
         if summary is not None:
             log.info(format_summary(self.name, summary))
+        elif self.errors:
+            log.info("%s summary: 0 turns translated, %d failed", self.name, len(self.errors))

@@ -12,6 +12,7 @@ either side hangs up, the other side is hung up too. If one side never answers
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 
 from crossline.interpreter import Interpreter, TurnRecord
@@ -49,7 +50,7 @@ class Bridge:
         self.play_wait_s = play_wait_s
         self.caller: PhoneLeg | None = None
         self.agent: PhoneLeg | None = None
-        self._waiting: list[TurnEnded] = []
+        self._waiting: list[tuple[TurnEnded, float]] = []  # (turn, perf_counter when said)
         self._to_agent: Interpreter | None = None
         self._to_caller: Interpreter | None = None
         self.unanswered: str | None = None  # the role that never joined, if any
@@ -101,8 +102,8 @@ class Bridge:
             tts = self.caller_to_agent.tts
             await self._speak(self.agent, tts, self.briefing, self.caller_to_agent.target)
         waiting, self._waiting = self._waiting, []
-        for turn in waiting:
-            await self._to_agent.on_turn(turn)
+        for turn, said_at in waiting:
+            await self._to_agent.on_turn(turn, detected_at=said_at, held=True)
         log.info("bridge %s connected (%d waiting turns)", self.id, len(waiting))
 
     async def _speak(
@@ -132,7 +133,8 @@ class Bridge:
         if self._to_agent:
             await self._to_agent.on_turn(turn)
         else:
-            self._waiting.append(turn)  # translated once the agent joins
+            # Translated once the agent joins; keep when it was said, for its timings.
+            self._waiting.append((turn, time.perf_counter()))
 
     async def _agent_turn(self, turn: TurnEnded) -> None:
         if self._to_caller:

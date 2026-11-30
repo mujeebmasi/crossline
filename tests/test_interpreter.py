@@ -6,6 +6,7 @@ import logging
 
 from crossline.interpreter import Interpreter, TurnRecord, summarize
 from crossline.pipeline.chained import ChainedPipeline, Timings
+from crossline.providers.base import ProviderError
 from crossline.providers.fake import FakeSpeechToText, FakeTextToSpeech, FakeTranslator
 from crossline.telephony.leg import PhoneLeg
 from crossline.turn.detector import TurnEnded
@@ -69,8 +70,43 @@ def test_summary_gives_p50_and_p90_per_stage():
     summary = summarize(records)
     assert summary["speech_end_to_audio"] == {"p50": 300, "p90": 1000}
     assert summary["stt"] == {"p50": 10, "p90": 10}
-    assert summary["turns"] == {"count": 5}
+    assert summary["turns"]["count"] == 5
     assert summary["first_turn"] == {"speech_end_to_audio": 100}
+
+
+def test_turns_spoken_on_hold_are_counted_but_kept_out_of_the_stats():
+    held = TurnRecord("a", "b", Timings(10, 20, 30), 9000, 0.0, 8900, True, held=True)
+    summary = summarize([held, record(200), record(300)])
+    assert summary["speech_end_to_audio"] == {"p50": 200, "p90": 300}
+    assert summary["turns"]["held"] == 1 and "first_turn" not in summary
+
+
+async def test_failed_turns_are_reported_in_the_summary(caplog):
+    class BrokenSpeechToText(FakeSpeechToText):
+        async def transcribe(self, pcm16, sample_rate, language):
+            raise ProviderError("sarvam", "timed out")
+
+    caplog.set_level(logging.INFO, logger="crossline.interpreter")
+    broken = ChainedPipeline(BrokenSpeechToText(), FakeTranslator(), FakeTextToSpeech(), "te", "en")
+    interpreter = Interpreter(pipeline(), output=await new_output_leg(), name="x")
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    interpreter.pipeline = broken
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    await interpreter.close()
+    assert any("1 turns" in r.message and "1 failed" in r.message for r in caplog.records)
+
+
+async def test_the_cold_first_turn_is_the_first_one_taken_even_without_words():
+    interpreter = Interpreter(pipeline(), output=await new_output_leg())
+    silent = TurnEnded(b"", 16000, 900, 1500, "pause", 500)  # no words: nothing recorded
+    await interpreter.on_turn(silent)
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    (rec,) = interpreter.records
+    assert rec.first_turn is False  # the cold turn was the silent one
+    await interpreter.close()
 
 
 def test_summary_of_one_turn_and_of_none():

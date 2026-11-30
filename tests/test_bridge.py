@@ -89,6 +89,19 @@ async def test_turns_said_before_the_agent_joins_are_translated_after():
     assert agent_wire.count("media") > 0
 
 
+async def test_a_turn_said_on_hold_is_timed_from_when_the_caller_stopped():
+    bridge, _, _ = make_bridge()
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    await talk(caller)  # said while the agent's phone rings
+    await asyncio.sleep(0.1)
+    agent, _ = await new_leg("A")
+    await bridge.attach("agent", agent)
+    await bridge.drain()
+    (rec,) = bridge.records["caller_to_agent"]
+    assert rec.held is True and rec.queue_ms >= 90
+
+
 async def test_agent_is_briefed_first_then_both_directions_translate():
     bridge, to_agent_tts, to_caller_tts = make_bridge(briefing="Customer's order is late.")
     caller, caller_wire = await new_leg("C")
