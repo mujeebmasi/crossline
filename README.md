@@ -43,20 +43,19 @@ transfers in any language the providers support.
 - **Swappable providers:** speech-to-text, translation and text-to-speech
   are picked by name in settings (Sarvam today; fake providers for tests).
 
-## Results so far
-Measured with Sarvam on a Telugu sentence (synthetic audio, median of 3):
+## Results on real phone calls
+Twilio calls to a mobile in Hyderabad, 8 kHz audio, server on a laptop behind
+ngrok, Sarvam APIs. Time from the caller stopping to the translated speech being
+sent back, measured by Crossline's per-stage timing log:
 
-| Setup | From end of speech to translated audio ready |
-|---|---|
-| Speech-to-text → translate → speech, cold connection | 3.1 s |
-| Same, warm connection | 2.1 s |
-| Sarvam speech-to-English in one step, warm | **1.16 s** |
+| Setup | p50 | slowest | Breakdown (typical) |
+|---|---|---|---|
+| Speech-to-text → translate → speech (Bulbul v3), language fixed to Telugu | 2.17 s | 3.45 s | 0.5 wait + 0.4 STT + 0.6 translate (one stall at 2.1 s) + 0.5 voice |
+| **Speech → English in one step, language auto-detect, Bulbul v4 Flash** | **1.40 s** | **1.48 s** | 0.5 wait + 0.25 STT + 0.65 voice |
 
-Plus the 0.5 s end-of-turn pause: about **1.7 s** from the caller stopping to
-the agent hearing English. Meaning is kept, including negation:
-"నా ఆర్డర్ ఇంకా రాలేదు" → "I still haven't received my order."
-
-**Next:** numbers from real phone calls (network, line noise, real speakers).
+- Meaning is kept, including negation: "నా ఆర్డర్ ఇంకా రాలేదు" → "My order has not arrived yet."
+- **Mixed languages:** a Hindi sentence in a "Telugu" call was mistranslated with the language fixed. With auto-detect it came out right ("Have you eaten food?").
+- **Next:** streaming text-to-speech and a smarter end-of-turn wait, which together make up most of the remaining 1.4 s.
 
 ## How it works
 ```
