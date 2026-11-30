@@ -36,6 +36,7 @@ class TurnEnded:
     speech_ms: float  # from first to last loud frame
     ended_at_ms: float  # when the end was decided
     reason: str  # "pause", "max_length" or "flush"
+    endpoint_ms: float = 0.0  # waited after the last loud audio before ending ("pause" only)
 
 
 @dataclass(frozen=True)
@@ -128,4 +129,5 @@ class TurnDetector:
             speech_ms=speech_ms,
             ended_at_ms=self._now_ms,
             reason=reason,
+            endpoint_ms=self._now_ms - self._last_loud_end_ms if reason == "pause" else 0.0,
         )

@@ -50,6 +50,19 @@ def test_one_sentence_ends_half_a_second_after_the_speaker_stops():
     assert turn.ended_at_ms == pytest.approx(1500 + 500, abs=40)  # speech end + pause
 
 
+def test_a_pause_ending_reports_how_long_the_detector_waited():
+    (turn,) = turns(run(silence(500) + speech(1000) + silence(1000)))
+    assert turn.reason == "pause"
+    assert 500 <= turn.endpoint_ms < 520
+
+
+def test_max_length_and_flush_endings_report_no_endpoint_wait():
+    (long_turn,) = turns(run(silence(300) + speech(16_000)))[:1]
+    assert long_turn.reason == "max_length" and long_turn.endpoint_ms == 0
+    (flushed,) = turns(run(silence(300) + speech(1000)))
+    assert flushed.reason == "flush" and flushed.endpoint_ms == 0
+
+
 def test_turn_audio_keeps_pre_roll_and_trims_trailing_silence():
     (turn,) = turns(run(silence(500) + speech(1000) + silence(1000)))
     assert ms_of(turn.pcm16) == pytest.approx(200 + 1000 + 100, abs=40)

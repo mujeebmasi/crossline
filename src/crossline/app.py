@@ -186,7 +186,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                 pipeline = build_pipeline(
                     settings, settings.source_language, settings.target_language
                 )
-                state["interpreter"] = Interpreter(pipeline, output=leg)
+                state["interpreter"] = Interpreter(pipeline, output=leg, name="demo")
                 leg.set_turn_handler(state["interpreter"].on_turn)
 
         leg = PhoneLeg(websocket.send_text, on_start=on_start)

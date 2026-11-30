@@ -91,8 +91,12 @@ class Bridge:
             await self._connect()
 
     async def _connect(self) -> None:
-        self._to_agent = Interpreter(self.caller_to_agent, output=self.agent)
-        self._to_caller = Interpreter(self.agent_to_caller, output=self.caller)
+        self._to_agent = Interpreter(
+            self.caller_to_agent, output=self.agent, name=f"bridge {self.id} caller_to_agent"
+        )
+        self._to_caller = Interpreter(
+            self.agent_to_caller, output=self.caller, name=f"bridge {self.id} agent_to_caller"
+        )
         if self.briefing:
             tts = self.caller_to_agent.tts
             await self._speak(self.agent, tts, self.briefing, self.caller_to_agent.target)
