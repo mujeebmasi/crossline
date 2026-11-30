@@ -148,7 +148,14 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
 
     @app.post("/bolna/pre-transfer")
     async def pre_transfer(request: Request) -> dict:
-        text, caller_number = briefing_from_webhook(await request.json())
+        body = await request.json()
+        text, caller_number = briefing_from_webhook(body)
+        log.info(
+            "bolna pre-transfer: caller=%s briefing=%r (fields: %s)",
+            caller_number,
+            text,
+            ", ".join(sorted(body)) if isinstance(body, dict) else type(body).__name__,
+        )
         if text:
             app.state.briefings.put(text, caller_number)
         return {"stored": bool(text)}
@@ -165,9 +172,15 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
     @app.post("/twilio/voice")
     async def twilio_voice(request: Request) -> Response:
         base = public_base(request)
+        form = await request.form()
+        log.info(
+            "incoming call %s from %s to %s",
+            form.get("CallSid"),
+            form.get("From"),
+            form.get("To"),
+        )
         if not settings.bridge_mode:
             return Response(stream_twiml(stream_url(base)), media_type="application/xml")
-        form = await request.form()
         bridge = new_bridge(app.state.briefings.take(form.get("From")))
         in_background(place_call(bridge, "agent", settings.agent_number, base))
         twiml = stream_twiml(stream_url(base), {"bridge": bridge.id, "role": "caller"})

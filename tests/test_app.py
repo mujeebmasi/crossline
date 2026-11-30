@@ -253,3 +253,15 @@ def test_the_demo_and_the_bridge_hear_the_caller_the_same_way():
     assert pipeline.stt_language == "auto"  # Telugu, Hindi or Urdu
     assert (pipeline.source, pipeline.target) == ("te", "en")
     assert caller_pipeline(Settings(_env_file=None)).stt_language == "te"  # default: fixed
+
+
+def test_bolna_summary_and_incoming_calls_are_logged_with_their_details(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="crossline.app")
+    c = client()
+    c.post("/bolna/pre-transfer", json={"reason": "wants a person", "summary": "Order late."})
+    c.post("/twilio/voice", data={"From": "+918000000000", "CallSid": "CA1"})
+    messages = " | ".join(r.getMessage() for r in caplog.records)
+    assert "bolna pre-transfer" in messages and "wants a person" in messages
+    assert "incoming call CA1 from +918000000000" in messages
