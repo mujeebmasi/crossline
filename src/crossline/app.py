@@ -97,7 +97,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             agent_to_caller=build_pipeline(settings, agent_language, caller_language),
             briefing=briefing,
             hold_message=settings.hold_message,
-            hang_up=twilio_client.hang_up,
+            hang_up=twilio_client.end_call,  # works whether the call rings or was answered
             unavailable_message=settings.unavailable_message,
             caller_unreachable_message=settings.caller_unreachable_message,
         )
@@ -113,10 +113,12 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                 status_callback=f"{base}/twilio/call-status?bridge={bridge.id}&role={role}",
                 timeout_s=settings.ring_timeout_s,
             )
-            log.info("bridge %s: calling the %s (call %s)", bridge.id, role, sid)
         except Exception as exc:  # noqa: BLE001  (logged; the other side is told)
             log.warning("bridge %s: couldn't call the %s: %s", bridge.id, role, exc)
             await bridge.leg_unavailable(role, "failed")
+            return
+        log.info("bridge %s: calling the %s (call %s)", bridge.id, role, sid)
+        await bridge.call_placed(role, sid)
 
     def in_background(coroutine) -> None:
         task = asyncio.create_task(coroutine)

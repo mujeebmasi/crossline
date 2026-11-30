@@ -63,5 +63,12 @@ class TwilioClient:
     async def hang_up(self, call_sid: str) -> None:
         await self._post(f"/Calls/{call_sid}.json", {"Status": "completed"})
 
+    async def end_call(self, call_sid: str) -> None:
+        """End a call whether it is still ringing (cancel) or already answered (hang up)."""
+        try:
+            await self._post(f"/Calls/{call_sid}.json", {"Status": "canceled"})
+        except TwilioError:  # Twilio only cancels queued or ringing calls
+            await self.hang_up(call_sid)
+
     async def aclose(self) -> None:
         await self._http.aclose()

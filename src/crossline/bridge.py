@@ -55,6 +55,7 @@ class Bridge:
         self._to_caller: Interpreter | None = None
         self.unanswered: str | None = None  # the role that never joined, if any
         self.closing: asyncio.Task | None = None  # closing message + hang-up, if running
+        self.calls: dict[str, str] = {}  # role -> SID of the call Crossline placed to them
         self.ended = False
 
     @property
@@ -159,9 +160,28 @@ class Bridge:
             return
         self.unanswered = role
         log.info("bridge %s: the %s didn't answer (%s)", self.id, role, status)
-        other = self.caller if role == "agent" else self.agent
+        other_role = "caller" if role == "agent" else "agent"
+        other = getattr(self, other_role)
         if other is not None:
             await self._tell_and_hang_up(other)
+        elif other_role in self.calls:
+            # Crossline is still ringing the other person: stop, nobody is left to talk to.
+            self.ended = True
+            await self._end_call(self.calls[other_role])
+
+    async def call_placed(self, role: str, call_sid: str) -> None:
+        """Crossline placed a call to `role`; remember it so it can be stopped while ringing."""
+        self.calls[role] = call_sid
+        if self.ended and getattr(self, role) is None:
+            await self._end_call(call_sid)  # the other side already gave up
+
+    async def _end_call(self, call_sid: str) -> None:
+        if not self._hang_up:
+            return
+        try:
+            await self._hang_up(call_sid)
+        except Exception as exc:  # noqa: BLE001  (hanging up must never crash the server)
+            log.warning("bridge %s: couldn't end call %s: %s", self.id, call_sid, exc)
 
     async def _tell_and_hang_up(self, leg: PhoneLeg) -> None:
         if leg is self.caller:
@@ -174,11 +194,8 @@ class Bridge:
             seconds = await self._speak(leg, pipeline.tts, text, pipeline.target)
             await leg.wait_until_played(seconds + self.play_wait_s)
         self.ended = True
-        if self._hang_up and leg.call_sid and not leg.ended.is_set():
-            try:
-                await self._hang_up(leg.call_sid)
-            except Exception as exc:  # noqa: BLE001  (hanging up must never crash the server)
-                log.warning("bridge %s: couldn't hang up %s: %s", self.id, leg.call_sid, exc)
+        if leg.call_sid and not leg.ended.is_set():
+            await self._end_call(leg.call_sid)
 
     async def leg_ended(self, role: str) -> None:
         """One side hung up: stop translating and hang up the other side."""
@@ -188,10 +205,11 @@ class Bridge:
         for interpreter in (self._to_agent, self._to_caller):
             if interpreter:
                 await interpreter.close()
-        other = self.agent if role == "caller" else self.caller
-        if self._hang_up and other is not None and other.call_sid and not other.ended.is_set():
-            try:
-                await self._hang_up(other.call_sid)
-            except Exception as exc:  # noqa: BLE001  (hanging up must never crash the server)
-                log.warning("bridge %s: couldn't hang up %s: %s", self.id, other.call_sid, exc)
+        other_role = "agent" if role == "caller" else "caller"
+        other = getattr(self, other_role)
+        if other is not None:
+            if other.call_sid and not other.ended.is_set():
+                await self._end_call(other.call_sid)
+        elif other_role in self.calls:
+            await self._end_call(self.calls[other_role])  # still ringing: stop it
         log.info("bridge %s ended by %s", self.id, role)

@@ -53,6 +53,26 @@ async def test_hang_up_sets_status_completed():
     assert parse_qs(seen[0].content.decode()) == {"Status": ["completed"]}
 
 
+async def test_end_call_cancels_a_ringing_call():
+    transport, seen = mock(200)
+    await TwilioClient("AC1", "t", transport=transport).end_call("CA9")
+    assert [parse_qs(r.content.decode()) for r in seen] == [{"Status": ["canceled"]}]
+
+
+async def test_end_call_hangs_up_an_answered_call_when_cancel_is_refused():
+    seen = []
+
+    def handler(request):
+        seen.append(parse_qs(request.content.decode()))
+        if seen[-1] == {"Status": ["canceled"]}:
+            return httpx.Response(400, json={"message": "Call is not ringing"})
+        return httpx.Response(200, json={"sid": "CA9"})
+
+    client = TwilioClient("AC1", "t", transport=httpx.MockTransport(handler))
+    await client.end_call("CA9")
+    assert seen == [{"Status": ["canceled"]}, {"Status": ["completed"]}]
+
+
 async def test_errors_carry_twilios_message():
     transport, _ = mock(400, {"message": "The 'To' number is not verified"})
     with pytest.raises(TwilioError, match="not verified"):

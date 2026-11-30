@@ -136,6 +136,34 @@ async def test_when_one_side_hangs_up_the_other_is_hung_up():
     await asyncio.sleep(0)
 
 
+async def test_caller_hanging_up_while_the_agent_rings_ends_the_agents_call():
+    hung_up = []
+
+    async def hang_up(call_sid):
+        hung_up.append(call_sid)
+
+    bridge, _, _ = make_bridge(hang_up=hang_up)
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    await bridge.call_placed("agent", "CAagent")  # ringing, not answered yet
+    await bridge.leg_ended("caller")
+    assert hung_up == ["CAagent"]
+
+
+async def test_a_call_placed_after_the_bridge_ended_is_ended_at_once():
+    hung_up = []
+
+    async def hang_up(call_sid):
+        hung_up.append(call_sid)
+
+    bridge, _, _ = make_bridge(hang_up=hang_up)
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    await bridge.leg_ended("caller")  # caller gave up before Twilio returned the agent's call
+    await bridge.call_placed("agent", "CAagent")
+    assert hung_up == ["CAagent"]
+
+
 # ---- the other person never answers ----------------------------------------
 
 
@@ -183,6 +211,14 @@ async def test_caller_unreachable_tells_the_agent_in_english():
     await bridge.leg_unavailable("caller", "failed")
     assert to_agent_tts.said[-1] == ("The caller couldn't be reached.", "en")
     assert hung_up == ["CAA"] and bridge.ended
+
+
+async def test_unreachable_caller_stops_the_agents_phone_ringing():
+    bridge, to_agent_tts, _, hung_up = unanswered_bridge()
+    await bridge.call_placed("agent", "CAagent")  # /bridge/start rang both phones
+    await bridge.leg_unavailable("caller", "no-answer")
+    assert hung_up == ["CAagent"] and bridge.ended
+    assert to_agent_tts.said == []  # nobody to tell: the agent never picked up
 
 
 async def test_unavailable_is_ignored_once_connected_or_after_a_normal_end():

@@ -107,6 +107,13 @@ def test_agent_call_asks_twilio_for_its_final_status_and_rings_30_s():
     assert placed[0]["Timeout"] == ["30"]
 
 
+def test_the_bridge_knows_the_agents_call_while_it_rings():
+    client, app, _ = bridge_client()
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge,) = app.state.bridges.values()
+    assert wait_for(lambda: bridge.calls.get("agent") == "CAagent")
+
+
 def test_agent_no_answer_reaches_the_bridge():
     client, app, _ = bridge_client()
     client.post("/twilio/voice", data={"From": "+911234"})
