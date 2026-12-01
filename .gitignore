@@ -19,6 +19,7 @@ build/
 *.flac
 *.ogg
 recordings/
+.robot-call/
 data/
 
 # OS / editors
