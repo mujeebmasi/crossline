@@ -61,10 +61,41 @@ class PhoneLeg:
         self.barge_ins = 0
         self.noise_ignored = 0
         self.interruptible = True  # False: talking doesn't stop our audio (closing messages)
+        self._streaming = False  # a streamed reply is being sent piece by piece
+        self._stream_buffer = b""
 
     @property
     def playing(self) -> bool:
-        return bool(self._pending_marks)
+        return bool(self._pending_marks) or self._streaming
+
+    def begin_stream(self) -> None:
+        """Start a reply that arrives in pieces (8 kHz mu-law); see stream_chunk."""
+        if self.stream_sid is None:
+            raise RuntimeError("no Twilio stream yet (the 'start' message hasn't arrived)")
+        self._streaming, self._stream_buffer = True, b""
+        self._played.clear()
+
+    async def stream_chunk(self, mulaw: bytes) -> bool:
+        """Send whole 20 ms frames now and keep the rest. False once interrupted."""
+        if not self._streaming:
+            return False
+        data = self._stream_buffer + mulaw
+        whole = len(data) - len(data) % twilio.FRAME_BYTES
+        for i in range(0, whole, twilio.FRAME_BYTES):
+            await self._send(
+                twilio.media_message(self.stream_sid, data[i : i + twilio.FRAME_BYTES])
+            )
+        self._stream_buffer = data[whole:]
+        return True
+
+    async def end_stream(self) -> str | None:
+        """Send what's left, then a mark. Returns the mark name, or None if interrupted."""
+        if not self._streaming:
+            return None
+        if self._stream_buffer:
+            await self._send(twilio.media_message(self.stream_sid, self._stream_buffer))
+        self._streaming, self._stream_buffer = False, b""
+        return await self._send_mark()
 
     async def handle(self, message: str) -> None:
         """Process one WebSocket text message from Twilio."""
@@ -79,7 +110,7 @@ class PhoneLeg:
             await self._detected(self._detector.feed(self._resample_in.process(pcm8k)))
         elif isinstance(event, twilio.Mark):
             self._pending_marks.discard(event.name)
-            if not self._pending_marks:
+            if not self._pending_marks and not self._streaming:
                 self._played.set()
                 self._echo_tail_left_ms = self.echo_tail_ms
         elif isinstance(event, twilio.Stop):
@@ -123,6 +154,10 @@ class PhoneLeg:
             await self._send(
                 twilio.media_message(self.stream_sid, audio[i : i + twilio.FRAME_BYTES])
             )
+        return await self._send_mark()
+
+    async def _send_mark(self) -> str:
+        """Twilio echoes the mark once everything sent before it has been heard."""
         self._marks_sent += 1
         name = f"play-{self._marks_sent}"
         self._pending_marks.add(name)
@@ -151,4 +186,5 @@ class PhoneLeg:
         if self.stream_sid is not None:
             await self._send(twilio.clear_message(self.stream_sid))
         self._pending_marks.clear()
+        self._streaming, self._stream_buffer = False, b""  # drop the rest of a stream
         self._played.set()

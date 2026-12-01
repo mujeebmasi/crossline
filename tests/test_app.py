@@ -265,3 +265,17 @@ def test_bolna_summary_and_incoming_calls_are_logged_with_their_details(caplog):
     messages = " | ".join(r.getMessage() for r in caplog.records)
     assert "bolna pre-transfer" in messages and "wants a person" in messages
     assert "incoming call CA1 from +918000000000" in messages
+
+
+def test_streaming_voice_setting_reaches_the_demo_call(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="crossline.interpreter")
+    with client(stream_tts=True).websocket_connect("/twilio/stream") as ws:
+        ws.send_text(start_message())
+        for message in media_messages(silence(400) + speech(1000) + silence(800)):
+            ws.send_text(message)
+        while json.loads(ws.receive_text())["event"] != "mark":
+            pass
+        ws.send_text('{"event": "stop", "stop": {}}')
+    assert any("voice streamed" in r.getMessage() for r in caplog.records)

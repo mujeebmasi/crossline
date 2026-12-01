@@ -147,3 +147,32 @@ async def test_close_logs_a_summary_only_when_there_were_turns(caplog):
     await busy.drain()
     await busy.close()
     assert any("caller_to_agent summary: 1 turns" in r.message for r in caplog.records)
+
+
+class SlowStreamTTS(FakeTextToSpeech):
+    """Three 40 ms pieces of phone audio, 50 ms apart."""
+
+    async def stream(self, text, language):
+        for _ in range(3):
+            await asyncio.sleep(0.05)
+            yield b"\xff" * 320
+
+
+async def test_streamed_voice_starts_playing_at_the_first_piece():
+    sent = []
+
+    async def send(message):
+        sent.append(json.loads(message)["event"])
+
+    leg = PhoneLeg(send)
+    await leg.handle(json.dumps({"event": "start", "start": {"streamSid": "S", "callSid": "CA1"}}))
+    p = ChainedPipeline(FakeSpeechToText(), FakeTranslator(), SlowStreamTTS(), "te", "en")
+    interpreter = Interpreter(p, output=leg, stream_voice=True)
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    (rec,) = interpreter.records
+    assert rec.translated_text == "my order hasn't arrived yet"
+    assert 40 <= rec.timings.tts_ms < 100  # time to the FIRST piece, not the whole clip
+    assert rec.voice_ms >= 140  # the whole voice took ~150 ms
+    assert sent.count("media") == 6 and sent[-1] == "mark"  # 3 x 40 ms, then one mark
+    await interpreter.close()

@@ -30,11 +30,16 @@ class TurnRecord:
     queue_ms: float = 0.0  # turn detected -> translation started (waiting behind a turn)
     first_turn: bool = False  # the first turn this direction handled (cold connections)
     held: bool = False  # said on hold, before the other person joined (kept out of stats)
+    voice_ms: float = 0.0  # the whole voice, start to last piece (= tts when not streamed)
 
     @property
     def speech_end_to_audio_ms(self) -> float:
         """Speaker stopped -> first translated audio sent: the number to make small."""
         return round(self.endpoint_ms + self.turn_to_first_audio_ms, 1)
+
+
+def _ms_since(start: float) -> float:
+    return round((time.perf_counter() - start) * 1000, 1)
 
 
 def _percentile(values: list[float], p: float) -> float:
@@ -88,8 +93,15 @@ def format_summary(name: str, summary: dict[str, dict[str, float]]) -> str:
 
 
 class Interpreter:
-    def __init__(self, pipeline: ChainedPipeline, output: PhoneLeg, name: str = "turns") -> None:
+    def __init__(
+        self,
+        pipeline: ChainedPipeline,
+        output: PhoneLeg,
+        name: str = "turns",
+        stream_voice: bool = False,  # play the voice piece by piece as it's made
+    ) -> None:
         self.pipeline, self.output, self.name = pipeline, output, name
+        self.stream_voice = stream_voice
         self.records: list[TurnRecord] = []
         self.errors: list[str] = []
         self._queue: asyncio.Queue[tuple[TurnEnded, float, bool]] = asyncio.Queue()
@@ -122,21 +134,31 @@ class Interpreter:
     async def _translate(
         self, turn: TurnEnded, detected_at: float, held: bool, first: bool
     ) -> None:
-        queue_ms = round((time.perf_counter() - detected_at) * 1000, 1)
-        result = await self.pipeline.translate_turn(turn.pcm16, turn.sample_rate)
-        if result.speech is None:
-            return  # no words were heard
-        first_audio_ms = round((time.perf_counter() - detected_at) * 1000, 1)
-        await self.output.play(result.speech.pcm16, result.speech.sample_rate)
+        queue_ms = _ms_since(detected_at)
+        if self.stream_voice:
+            result = await self.pipeline.understand(turn.pcm16, turn.sample_rate)
+            if not result.translated_text:
+                return  # no words were heard
+            timings, first_audio_ms, voice_ms = await self._stream_voice(result, detected_at)
+            if first_audio_ms is None:
+                return  # no audio came back, or the caller interrupted before any
+        else:
+            result = await self.pipeline.translate_turn(turn.pcm16, turn.sample_rate)
+            if result.speech is None:
+                return  # no words were heard
+            first_audio_ms = _ms_since(detected_at)
+            await self.output.play(result.speech.pcm16, result.speech.sample_rate)
+            timings, voice_ms = result.timings, result.timings.tts_ms
         record = TurnRecord(
             result.source_text,
             result.translated_text,
-            result.timings,
+            timings,
             first_audio_ms,
             endpoint_ms=turn.endpoint_ms,
             queue_ms=queue_ms,
             first_turn=first,
             held=held,
+            voice_ms=voice_ms,
         )
         self.records.append(record)
         log.info(
@@ -152,8 +174,36 @@ class Interpreter:
             record.timings.translate_ms,
             record.timings.tts_ms,
             first_audio_ms - queue_ms - record.timings.total_ms,
-            (" | first turn" if record.first_turn else "") + (" | said on hold" if held else ""),
+            (f" | voice streamed, whole {voice_ms:.0f} ms" if self.stream_voice else "")
+            + (" | first turn" if record.first_turn else "")
+            + (" | said on hold" if held else ""),
         )
+
+    async def _stream_voice(
+        self, result, detected_at: float
+    ) -> tuple[Timings, float | None, float]:
+        """Play the translation piece by piece as Sarvam makes it.
+
+        Returns (timings with tts = time to the first piece, turn -> first audio ms
+        or None if nothing was played, whole voice ms).
+        """
+        start = time.perf_counter()
+        first_piece_ms = first_audio_ms = None
+        self.output.begin_stream()
+        try:
+            async for piece in self.pipeline.tts.stream(
+                result.translated_text, self.pipeline.target
+            ):
+                if first_piece_ms is None:
+                    first_piece_ms, first_audio_ms = _ms_since(start), _ms_since(detected_at)
+                if not await self.output.stream_chunk(piece):
+                    break  # interrupted: stop asking for more
+        finally:
+            await self.output.end_stream()  # whatever was sent gets its mark
+        voice_ms = _ms_since(start)
+        tts_ms = first_piece_ms if first_piece_ms is not None else voice_ms
+        timings = Timings(result.timings.stt_ms, result.timings.translate_ms, tts_ms)
+        return timings, first_audio_ms, voice_ms
 
     async def drain(self) -> None:
         """Wait until every queued turn has been translated and played."""

@@ -55,6 +55,18 @@ class ChainedPipeline:
         self._context: deque[str] = deque(maxlen=context_turns)
 
     async def translate_turn(self, pcm16: bytes, sample_rate: int) -> TurnResult:
+        """Understand the turn, then make the whole translated clip."""
+        result = await self.understand(pcm16, sample_rate)
+        if not result.translated_text:
+            return result
+        start = time.perf_counter()
+        speech = await self.tts.synthesize(result.translated_text, self.target)
+        timings = Timings(result.timings.stt_ms, result.timings.translate_ms, _ms_since(start))
+        return TurnResult(result.source_text, result.translated_text, speech, timings)
+
+    async def understand(self, pcm16: bytes, sample_rate: int) -> TurnResult:
+        """Speech-to-text and translation only (speech is None): the caller makes the
+        voice, for example by streaming it."""
         start = time.perf_counter()
         transcript = await self.stt.transcribe(pcm16, sample_rate, self.stt_language)
         stt_ms = _ms_since(start)
@@ -77,9 +89,5 @@ class ChainedPipeline:
             )
             translate_ms = _ms_since(start)
 
-        start = time.perf_counter()
-        speech = await self.tts.synthesize(translated, self.target)
-        tts_ms = _ms_since(start)
-
         self._context.append(translated)
-        return TurnResult(text, translated, speech, Timings(stt_ms, translate_ms, tts_ms))
+        return TurnResult(text, translated, None, Timings(stt_ms, translate_ms, 0.0))

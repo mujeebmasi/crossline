@@ -299,3 +299,12 @@ async def test_completed_counts_only_if_that_side_never_joined_and_acts_once():
     await bridge.leg_unavailable("agent", "completed")  # duplicate report
     assert hung_up == ["CAC"]
     assert to_caller_tts.said.count(("evaru andubaatulo leru", "te")) == 1
+
+
+async def test_bridge_streams_the_voice_both_ways_when_asked():
+    bridge, _, _ = make_bridge(stream_voice=True)
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    assert bridge._to_agent.stream_voice and bridge._to_caller.stream_voice

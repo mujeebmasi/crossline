@@ -6,12 +6,15 @@ Auth is the `api-subscription-key` header. When the key is injected by a proxy
 """
 
 import base64
+import json
 import os
+from collections.abc import AsyncIterator
 
 import httpx
 
 from crossline.audio.wav import pcm16_to_wav, wav_to_pcm16
 from crossline.providers.base import (
+    PHONE_RATE,
     ProviderError,
     Speech,
     SpeechToText,
@@ -81,6 +84,23 @@ class _SarvamClient:
         self._http = httpx.AsyncClient(
             base_url=base_url, headers=headers, timeout=timeout_s, transport=transport
         )
+
+    async def stream_bytes(self, path: str, **kwargs) -> AsyncIterator[bytes]:
+        """POST and yield the response body as it arrives (chunked audio)."""
+        try:
+            async with self._http.stream("POST", path, **kwargs) as response:
+                if response.status_code != 200:
+                    body = await response.aread()
+                    try:
+                        message = json.loads(body)["error"]["message"]
+                    except (ValueError, KeyError, TypeError):
+                        message = body[:200].decode(errors="replace") or "no details"
+                    raise ProviderError("sarvam", message, response.status_code)
+                async for chunk in response.aiter_bytes():
+                    if chunk:
+                        yield chunk
+        except httpx.HTTPError as exc:
+            raise ProviderError("sarvam", f"request to {path} failed: {exc}") from exc
 
     async def post(self, path: str, **kwargs) -> dict:
         try:
@@ -172,17 +192,28 @@ class SarvamTextToSpeech(TextToSpeech):
 
     voices: dict[str, str] = {}  # language -> speaker, used when no speaker is given
 
-    async def synthesize(self, text: str, language: str) -> Speech:
+    def _payload(self, text: str, language: str, sample_rate: int) -> dict:
         payload = {
             "text": text,
             "language_code": sarvam_language(language),
             "model": self.model,
-            "speech_sample_rate": self.sample_rate,
+            "speech_sample_rate": sample_rate,
             "pace": self.pace,
         }
         speaker = self.speaker or self.voices.get(language)
         if speaker:
             payload["speaker"] = speaker
+        return payload
+
+    async def stream(self, text: str, language: str) -> AsyncIterator[bytes]:
+        """Sarvam's streaming endpoint, asked for phone audio (8 kHz mu-law) so each
+        piece can go straight to the call without conversion."""
+        payload = self._payload(text, language, PHONE_RATE) | {"output_audio_codec": "mulaw"}
+        async for chunk in self._client.stream_bytes("/text-to-speech/stream", json=payload):
+            yield chunk
+
+    async def synthesize(self, text: str, language: str) -> Speech:
+        payload = self._payload(text, language, self.sample_rate)
         body = await self._client.post("/text-to-speech", json=payload)
         wav = b"".join(base64.b64decode(chunk) for chunk in body["audios"])
         pcm16, rate = wav_to_pcm16(wav)

@@ -2,6 +2,7 @@
 so a provider can be swapped by changing a setting (hub-and-spoke)."""
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 
@@ -43,9 +44,24 @@ class Translator(ABC):
         """Translate one utterance. `context` holds the last few translations."""
 
 
+PHONE_RATE = 8000  # telephone audio: 8 kHz mu-law
+
+
 class TextToSpeech(ABC):
     name: str
 
     @abstractmethod
     async def synthesize(self, text: str, language: str) -> Speech:
         """Turn text into 16-bit mono speech."""
+
+    async def stream(self, text: str, language: str) -> AsyncIterator[bytes]:
+        """Speech as 8 kHz mu-law pieces, ready for the phone, as soon as they exist.
+
+        Default: the whole clip as one piece. Providers that can stream override it.
+        """
+        from crossline.audio import mulaw  # here, to keep this module dependency-free
+        from crossline.audio.resample import StreamingResampler
+
+        speech = await self.synthesize(text, language)
+        resampler = StreamingResampler(speech.sample_rate, PHONE_RATE)
+        yield mulaw.encode(resampler.process(speech.pcm16) + resampler.flush())

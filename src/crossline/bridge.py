@@ -41,8 +41,10 @@ class Bridge:
         unavailable_message: str | None = None,
         caller_unreachable_message: str | None = None,
         play_wait_s: float = 10.0,
+        stream_voice: bool = False,  # translations play piece by piece as they're made
     ) -> None:
         self.id = bridge_id
+        self.stream_voice = stream_voice
         self.caller_to_agent, self.agent_to_caller = caller_to_agent, agent_to_caller
         self.briefing, self.hold_message, self._hang_up = briefing, hold_message, hang_up
         self.unavailable_message = unavailable_message  # to the caller, in their language
@@ -94,10 +96,16 @@ class Bridge:
 
     async def _connect(self) -> None:
         self._to_agent = Interpreter(
-            self.caller_to_agent, output=self.agent, name=f"bridge {self.id} caller_to_agent"
+            self.caller_to_agent,
+            output=self.agent,
+            name=f"bridge {self.id} caller_to_agent",
+            stream_voice=self.stream_voice,
         )
         self._to_caller = Interpreter(
-            self.agent_to_caller, output=self.caller, name=f"bridge {self.id} agent_to_caller"
+            self.agent_to_caller,
+            output=self.caller,
+            name=f"bridge {self.id} agent_to_caller",
+            stream_voice=self.stream_voice,
         )
         if self.briefing:
             tts = self.caller_to_agent.tts

@@ -193,3 +193,33 @@ async def test_start_handler_gets_custom_parameters():
     )
     assert started[0].custom_parameters == {"bridge": "b1", "role": "agent"}
     assert leg.parameters["role"] == "agent"
+
+
+async def test_streamed_audio_goes_out_as_20ms_frames_then_one_mark():
+    wire = Wire()
+    leg = PhoneLeg(wire.send)
+    await leg.handle(start_message())
+    leg.begin_stream()
+    assert leg.playing  # echo guard and barge-in are active from the first chunk
+    assert await leg.stream_chunk(b"\xff" * 100) is True  # not a full frame yet
+    assert wire.events("media") == []
+    assert await leg.stream_chunk(b"\xff" * 300) is True  # 400 bytes: 2 frames + 80 left
+    assert len(wire.events("media")) == 2
+    name = await leg.end_stream()  # the last 80 bytes, then the mark
+    assert len(wire.events("media")) == 3 and wire.sent[-1]["event"] == "mark"
+    assert wire.sent[-1]["mark"]["name"] == name and leg.playing
+    await leg.handle(json.dumps({"event": "mark", "mark": {"name": name}}))
+    assert not leg.playing
+
+
+async def test_interrupting_a_stream_drops_the_rest():
+    wire = Wire()
+    leg = PhoneLeg(wire.send)
+    await leg.handle(start_message())
+    leg.begin_stream()
+    await leg.stream_chunk(b"\xff" * 320)
+    await leg.clear()  # the caller talked over us
+    assert await leg.stream_chunk(b"\xff" * 320) is False
+    assert await leg.end_stream() is None
+    assert len(wire.events("media")) == 2  # nothing sent after the clear
+    assert wire.events("mark") == [] and not leg.playing

@@ -130,3 +130,22 @@ async def test_auto_language_lets_sarvam_detect_it_and_reports_what_it_heard():
     transcript = await stt.transcribe(b"\x01\x00" * 1600, 16000, "auto")
     assert b'name="language_code"\r\n\r\nunknown' in seen[0].content  # Sarvam's auto-detect
     assert transcript.language == "hi"
+
+
+async def test_streaming_voice_asks_for_phone_audio_and_passes_it_through():
+    transport, seen = _mock(lambda r: httpx.Response(200, content=b"\x7f" * 1600))
+    tts = SarvamTextToSpeech(api_key="k", transport=transport)
+    pieces = [p async for p in tts.stream("మీ ఆర్డర్ వస్తుంది", "te")]
+    assert b"".join(pieces) == b"\x7f" * 1600  # forwarded as is, no conversion
+    request = seen[0]
+    assert request.url.path == "/text-to-speech/stream"
+    sent = json.loads(request.content)
+    assert sent["output_audio_codec"] == "mulaw" and sent["speech_sample_rate"] == 8000
+    assert sent["language_code"] == "te-IN" and sent["model"] == "bulbul:v3"
+
+
+async def test_streaming_voice_errors_carry_sarvams_message():
+    transport, _ = _mock(lambda r: httpx.Response(429, json={"error": {"message": "rate limited"}}))
+    tts = SarvamTextToSpeech(api_key="k", transport=transport)
+    with pytest.raises(ProviderError, match="rate limited"):
+        [p async for p in tts.stream("hi", "en")]

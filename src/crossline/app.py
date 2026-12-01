@@ -117,6 +117,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             hang_up=twilio_client.end_call,  # works whether the call rings or was answered
             unavailable_message=settings.unavailable_message,
             caller_unreachable_message=settings.caller_unreachable_message,
+            stream_voice=settings.stream_tts,
         )
         app.state.bridges[bridge_id] = bridge
         return bridge
@@ -217,7 +218,10 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             else:
                 # Same path as a real caller, so demo numbers match the bridge.
                 state["interpreter"] = Interpreter(
-                    caller_pipeline(settings), output=leg, name="demo"
+                    caller_pipeline(settings),
+                    output=leg,
+                    name="demo",
+                    stream_voice=settings.stream_tts,
                 )
                 leg.set_turn_handler(state["interpreter"].on_turn)
 
