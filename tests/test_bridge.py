@@ -308,3 +308,24 @@ async def test_bridge_streams_the_voice_both_ways_when_asked():
     await bridge.attach("caller", caller)
     await bridge.attach("agent", agent)
     assert bridge._to_agent.stream_voice and bridge._to_caller.stream_voice
+
+
+async def test_hold_message_is_skipped_if_the_agent_joined_while_it_was_prepared():
+    gate = asyncio.Event()
+
+    class SlowHoldTTS(SpyTTS):
+        async def synthesize(self, text, language):
+            if text == "dayachesi aagandi":
+                await gate.wait()
+            return await super().synthesize(text, language)
+
+    bridge, _, _ = make_bridge(hold_message="dayachesi aagandi")
+    bridge.agent_to_caller.tts = SlowHoldTTS()
+    caller, caller_wire = await new_leg("C")
+    attaching = asyncio.create_task(bridge.attach("caller", caller))
+    await asyncio.sleep(0)  # hold message is being prepared
+    agent, _ = await new_leg("A")
+    await bridge.attach("agent", agent)  # agent answers quickly: now connected
+    gate.set()
+    await attaching
+    assert caller_wire.count("media") == 0  # no "please wait" once they're talking

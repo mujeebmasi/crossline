@@ -176,3 +176,42 @@ async def test_streamed_voice_starts_playing_at_the_first_piece():
     assert rec.voice_ms >= 140  # the whole voice took ~150 ms
     assert sent.count("media") == 6 and sent[-1] == "mark"  # 3 x 40 ms, then one mark
     await interpreter.close()
+
+
+async def test_hanging_up_mid_stream_stops_the_worker_cleanly():
+    calls = {"n": 0}
+    leg = None
+
+    async def send(message):
+        calls["n"] += 1
+        if leg.ended.is_set():
+            raise RuntimeError("websocket is closed")
+
+    leg = PhoneLeg(send)
+    await leg.handle(json.dumps({"event": "start", "start": {"streamSid": "S", "callSid": "CA1"}}))
+    p = ChainedPipeline(FakeSpeechToText(), FakeTranslator(), SlowStreamTTS(), "te", "en")
+    interpreter = Interpreter(p, output=leg, stream_voice=True)
+    await interpreter.on_turn(turn())
+    await asyncio.sleep(0.07)  # first piece sent, more coming
+    leg.ended.set()  # the caller hung up
+    await interpreter.close()
+    await asyncio.sleep(0.05)
+    assert interpreter._worker.done()
+    assert interpreter.errors == []  # a hang-up is not an error
+
+
+async def test_a_reply_never_heard_is_not_recorded_as_played():
+    leg = PhoneLeg(lambda m: asyncio.sleep(0))
+    await leg.handle(json.dumps({"event": "start", "start": {"streamSid": "S", "callSid": "CA1"}}))
+
+    class InterruptedTTS(FakeTextToSpeech):
+        async def stream(self, text, language):
+            await leg.clear()  # stopped (e.g. the call is closing) before any audio
+            yield b"\xff" * 320
+
+    p = ChainedPipeline(FakeSpeechToText(), FakeTranslator(), InterruptedTTS(), "te", "en")
+    interpreter = Interpreter(p, output=leg, stream_voice=True)
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    assert interpreter.records == []
+    await interpreter.close()

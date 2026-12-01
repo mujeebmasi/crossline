@@ -7,6 +7,7 @@ output is the other person's leg.
 """
 
 import asyncio
+import contextlib
 import logging
 import math
 import time
@@ -189,17 +190,29 @@ class Interpreter:
         """
         start = time.perf_counter()
         first_piece_ms = first_audio_ms = None
-        self.output.begin_stream()
+        await self.output.begin_stream()  # waits if another reply is playing on this leg
         try:
-            async for piece in self.pipeline.tts.stream(
-                result.translated_text, self.pipeline.target
-            ):
-                if first_piece_ms is None:
-                    first_piece_ms, first_audio_ms = _ms_since(start), _ms_since(detected_at)
-                if not await self.output.stream_chunk(piece):
-                    break  # interrupted: stop asking for more
+            # aclosing: an interruption closes Sarvam's stream at once, not later.
+            pieces = self.pipeline.tts.stream(result.translated_text, self.pipeline.target)
+            async with contextlib.aclosing(pieces):
+                async for piece in pieces:
+                    if first_piece_ms is None:
+                        first_piece_ms = _ms_since(start)
+                    if not await self.output.stream_chunk(piece):
+                        break  # interrupted: stop asking for more
+                    if first_audio_ms is None:
+                        first_audio_ms = _ms_since(detected_at)  # audio actually went out
         finally:
-            await self.output.end_stream()  # whatever was sent gets its mark
+            if self.output.ended.is_set():
+                self.output.abort_stream()  # the call is over: nothing to send
+            else:
+                try:
+                    await self.output.end_stream()  # whatever was sent gets its mark
+                except Exception as exc:  # noqa: BLE001  (the socket may be closing)
+                    log.warning("%s: couldn't finish the voice: %s", self.name, exc)
+                    self.output.abort_stream()
+        if first_audio_ms is None:
+            log.info("%s: reply not played (interrupted before any audio)", self.name)
         voice_ms = _ms_since(start)
         tts_ms = first_piece_ms if first_piece_ms is not None else voice_ms
         timings = Timings(result.timings.stt_ms, result.timings.translate_ms, tts_ms)

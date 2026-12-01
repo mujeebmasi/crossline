@@ -199,12 +199,13 @@ async def test_streamed_audio_goes_out_as_20ms_frames_then_one_mark():
     wire = Wire()
     leg = PhoneLeg(wire.send)
     await leg.handle(start_message())
-    leg.begin_stream()
-    assert leg.playing  # echo guard and barge-in are active from the first chunk
+    await leg.begin_stream()
+    assert not leg.playing  # nothing audible yet, so nothing to guard or interrupt
     assert await leg.stream_chunk(b"\xff" * 100) is True  # not a full frame yet
     assert wire.events("media") == []
     assert await leg.stream_chunk(b"\xff" * 300) is True  # 400 bytes: 2 frames + 80 left
     assert len(wire.events("media")) == 2
+    assert leg.playing  # echo guard and barge-in are active once audio has gone out
     name = await leg.end_stream()  # the last 80 bytes, then the mark
     assert len(wire.events("media")) == 3 and wire.sent[-1]["event"] == "mark"
     assert wire.sent[-1]["mark"]["name"] == name and leg.playing
@@ -216,10 +217,58 @@ async def test_interrupting_a_stream_drops_the_rest():
     wire = Wire()
     leg = PhoneLeg(wire.send)
     await leg.handle(start_message())
-    leg.begin_stream()
+    await leg.begin_stream()
     await leg.stream_chunk(b"\xff" * 320)
     await leg.clear()  # the caller talked over us
     assert await leg.stream_chunk(b"\xff" * 320) is False
     assert await leg.end_stream() is None
     assert len(wire.events("media")) == 2  # nothing sent after the clear
     assert wire.events("mark") == [] and not leg.playing
+
+
+async def test_speech_before_the_first_streamed_piece_does_not_cancel_the_reply():
+    wire = Wire()
+    leg = PhoneLeg(wire.send)
+    await leg.handle(start_message())
+    await feed(leg, silence(400))
+    await leg.begin_stream()  # Sarvam hasn't sent anything yet
+    assert not leg.playing  # nothing is playing, so nothing to interrupt or guard
+    await feed(leg, speech(600))  # the listener says "haan?" while we wait
+    assert wire.events("clear") == []
+    assert await leg.stream_chunk(b"\xff" * 320) is True  # the reply still plays
+    assert len(wire.events("media")) == 2 and leg.playing
+
+
+async def test_an_interruption_mid_piece_stops_the_rest_of_that_piece():
+    sent = []
+    leg = None
+
+    async def send(message):
+        sent.append(json.loads(message)["event"])
+        if sent == ["media"]:
+            await leg.clear()  # the caller talks over us right after the first frame
+
+    leg = PhoneLeg(send)
+    await leg.handle(start_message())
+    await leg.begin_stream()
+    assert await leg.stream_chunk(b"\xff" * 1600) is False  # 10 frames offered
+    assert await leg.end_stream() is None
+    assert sent.count("media") == 1 and "mark" not in sent  # nothing after the clear
+
+
+async def test_a_whole_clip_waits_for_a_stream_on_the_same_leg_to_finish():
+    wire = Wire()
+    leg = PhoneLeg(wire.send)
+    await leg.handle(start_message())
+    await leg.begin_stream()
+    await leg.stream_chunk(b"\xff" * 320)
+    briefing = asyncio.create_task(leg.play(b"\x00\x10" * 3200, 16000))  # 0.2 s clip
+    await asyncio.sleep(0.01)
+    assert len(wire.events("media")) == 2  # the clip didn't splice into the stream
+    await leg.stream_chunk(b"\xff" * 160)
+    await leg.end_stream()
+    await briefing
+    events = [m["event"] for m in wire.sent]
+    first_mark = events.index("mark")
+    assert events[:first_mark] == ["media"] * 3  # the whole stream, then its mark
+    assert "media" in events[first_mark:]  # then the clip

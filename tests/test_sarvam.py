@@ -149,3 +149,10 @@ async def test_streaming_voice_errors_carry_sarvams_message():
     tts = SarvamTextToSpeech(api_key="k", transport=transport)
     with pytest.raises(ProviderError, match="rate limited"):
         [p async for p in tts.stream("hi", "en")]
+
+
+async def test_streaming_voice_rejects_a_reply_that_is_not_audio():
+    transport, _ = _mock(lambda r: httpx.Response(200, json={"detail": "queued"}))
+    tts = SarvamTextToSpeech(api_key="k", transport=transport)
+    with pytest.raises(ProviderError, match="not audio"):
+        [p async for p in tts.stream("hi", "en")]

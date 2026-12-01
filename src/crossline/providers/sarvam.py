@@ -96,6 +96,10 @@ class _SarvamClient:
                     except (ValueError, KeyError, TypeError):
                         message = body[:200].decode(errors="replace") or "no details"
                     raise ProviderError("sarvam", message, response.status_code)
+                kind = response.headers.get("content-type", "")
+                if kind and not kind.startswith(("audio/", "application/octet-stream")):
+                    # JSON or text instead of audio would play as loud noise.
+                    raise ProviderError("sarvam", f"streaming reply is not audio ({kind})")
                 async for chunk in response.aiter_bytes():
                     if chunk:
                         yield chunk

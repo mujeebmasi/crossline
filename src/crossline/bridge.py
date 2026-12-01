@@ -126,14 +126,15 @@ class Bridge:
         """Say `text` on `leg`. Returns how long the audio lasts, in seconds (0 if not played).
 
         `unless_closing`: skip it if, while the audio was being made, one side
-        turned out not to answer (so "please wait" never follows "sorry").
+        turned out not to answer (so "please wait" never follows "sorry"), or
+        the two sides got connected (so "please wait" never interrupts them).
         """
         try:
             speech = await tts.synthesize(text, language)
         except ProviderError as exc:
             log.warning("bridge %s: couldn't speak %r: %s", self.id, text, exc)
             return 0.0
-        if unless_closing and (self.unanswered or self.ended):
+        if unless_closing and (self.unanswered or self.ended or self.connected):
             return 0.0
         await leg.play(speech.pcm16, speech.sample_rate)
         return len(speech.pcm16) / 2 / speech.sample_rate
