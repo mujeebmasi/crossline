@@ -52,12 +52,14 @@ sent back, measured by Crossline's per-stage timing log:
 |---|---|---|---|
 | Speech-to-text → translate → speech (Bulbul v3), language fixed to Telugu | 2.17 s | 3.45 s | 0.5 wait + 0.4 STT + 0.6 translate (one stall at 2.1 s) + 0.5 voice |
 | Speech → English in one step, language auto-detect, Bulbul v4 Flash | 1.40 s | 1.48 s | 0.5 wait + 0.25 STT + 0.65 voice, **but playback was cut off by echo** |
-| **Same + echo guard** (caller heard every sentence in full) | **1.61 s** | **1.99 s** | 0.5 wait + 0.3 STT + 0.75–1.2 voice (longer sentence, longer voice) |
+| Same + echo guard (caller heard every sentence in full) | 1.61 s | 1.99 s | 0.5 wait + 0.3 STT + 0.75–1.2 voice (longer sentence, longer voice) |
+| **Same + streaming voice** (first words play while the rest is made; smooth) | **1.24 s** | **1.31 s** | 0.5 wait + 0.45 STT + 0.26 until the voice starts, whatever the sentence length |
 
 - **Meaning kept**, including negation and numbers: "నా ఆర్డర్ ఇంకా రాలేదు" → "My order has not arrived yet."; "…four days since I placed the order…".
 - **Mixed languages:** a Hindi sentence in a "Telugu" call was mistranslated with the language fixed. With auto-detect it came out right ("Have you eaten food?").
 - **Echo:** on one call the translations were cut off after the first word. The phone's mic picked up its own speaker, and Crossline took that for the caller interrupting. An echo guard fixed it: quiet sound during and just after playback is ignored, and loud speech still interrupts.
-- **Next:** streaming text-to-speech (the voice step grows with sentence length) and a smarter end-of-turn wait, which together make up most of the remaining time.
+- **Accuracy is not perfect:** on the latest call, one of three sentences was translated wrong (cause still being checked).
+- **Next:** a smarter end-of-turn wait (0.5 s of the remaining 1.24 s), and saving test-call audio so wrong translations can be replayed and checked.
 
 ## Architecture: who does what
 ```mermaid
