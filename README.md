@@ -149,8 +149,8 @@ Translate one sentence with Sarvam (needs `SARVAM_API_KEY` in `.env`, about ₹1
 uv run python -m crossline.demo --say "నా ఆర్డర్ ఇంకా రాలేదు" --source te --target en
 ```
 
-Real phone calls (Twilio + ngrok, one phone or two, and the Bolna transfer
-set-up): [docs/run-a-real-call.md](docs/run-a-real-call.md). All settings are
+Real phone calls (Twilio + ngrok; one phone, two phones, or one phone plus
+the **browser agent console** at `/agent`; and the Bolna transfer set-up): [docs/run-a-real-call.md](docs/run-a-real-call.md). All settings are
 explained in [.env.example](.env.example).
 
 ## Design choices
@@ -165,8 +165,7 @@ explained in [.env.example](.env.example).
   a guard that keeps a developer's `.env` out of the test run.
 
 ## Roadmap
-- Real-call measurements, then streaming speech-to-text and text-to-speech
-  toward ~1 s.
+- Shorter end-of-turn wait and streaming speech-to-text, toward ~0.8 s.
 - Plivo as a second telephony provider.
 - Call records (Postgres), a call debug page, and a deploy in Mumbai.
 - An evaluation set of Telugu/Hindi calls (numbers, negation) replayed in CI.

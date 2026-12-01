@@ -64,15 +64,35 @@ curl -X POST https://<your-ngrok>/bridge/start \
 Both phones ring. You speak Telugu; your friend hears English. Your friend
 speaks English; you hear Telugu. Your friend hears the briefing first.
 
-## 5. With a Bolna agent (later)
+## 4C. One phone + a laptop (browser agent console)
+No second phone? The agent can answer in a browser instead.
+1. In the Twilio Console, create an API key (Account → API keys & tokens →
+   Standard). Put its SID and secret in `.env` as `CROSSLINE_TWILIO_API_KEY_SID`
+   and `CROSSLINE_TWILIO_API_KEY_SECRET`.
+2. Set `CROSSLINE_AGENT_NUMBER=client:agent` and `CROSSLINE_ADMIN_TOKEN`, then restart.
+3. Open `https://<your-ngrok>/agent`, type the admin token and click **Go online**
+   (allow the microphone). **Wear headphones.**
+4. Start a call with the `curl` command from 4B (your phone is the caller), or
+   let a Bolna transfer arrive. The browser rings: click **Answer**.
+
+You speak Telugu into the phone and English into the laptop (or ask someone to
+take one side). The browser leg costs about $0.004/min.
+
+## 5. With a Bolna agent
 In your Bolna agent's **Transfer Call** tool:
 - destination: your Twilio number;
-- pre-call webhook URL: `https://<your-ngrok>/bolna/pre-transfer`;
-- pre-call webhook parameters: `{"reason": "%(reason)s", "summary": "%(summary)s"}`.
+- pre-call webhook URL: `https://<your-ngrok>/bolna/pre-transfer`.
+
+Bolna's webhook sends its whole call record; Crossline reads `summary`,
+`reason` and `user_number` from it, and translates the summary into the agent's
+language (Bolna writes it in the caller's language).
+
+**Set the agent's Telephony Provider to Twilio** (Agent → Calling). On Bolna's
+default Indian line (Vobiz) the transfer to a US Twilio number fails with
+"Invalid number"; from Twilio it works (tested 1 Dec 2026).
 
 Bolna sends the summary, then transfers the caller to your Twilio number, and
-Crossline phones the agent with the summary as a briefing. (A transferred call
-shows Bolna's number, so the summary is matched by timing.)
+Crossline rings the agent (phone or browser) with the summary as a briefing.
 
 ## What it costs (roughly)
 - Sarvam: about ₹0.5 per translated sentence.

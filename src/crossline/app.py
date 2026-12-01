@@ -14,6 +14,9 @@ POST /bolna/pre-transfer   A transfer summary from the AI agent, used to brief
 POST /bridge/start         Crossline phones both people itself (handy for testing
                            from India with a non-Indian Twilio number). Needs the
                            X-Crossline-Token header.
+GET  /agent                The browser agent console: the English agent answers
+POST /agent/token          here instead of on a phone (agent_number "client:agent").
+                           The token endpoint needs the X-Crossline-Token header.
 
 Run locally:  uv run uvicorn crossline.app:app --port 8000
 """
@@ -22,11 +25,12 @@ import asyncio
 import hmac
 import logging
 import uuid
+from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from crossline.bridge import Bridge
 from crossline.briefings import BriefingStore, briefing_from_webhook
@@ -38,6 +42,9 @@ from crossline.providers.registry import create
 from crossline.telephony import twilio
 from crossline.telephony.leg import PhoneLeg
 from crossline.telephony.twilio_rest import TwilioClient
+from crossline.telephony.twilio_token import voice_token
+
+AGENT_PAGE = Path(__file__).parent / "static" / "agent.html"
 
 # Load provider keys (e.g. SARVAM_API_KEY) from a local .env file, if there is one.
 load_dotenv()
@@ -73,6 +80,11 @@ def caller_pipeline(settings: Settings) -> ChainedPipeline:
         stt=settings.caller_stt,
         stt_language="auto" if settings.detect_caller_language else None,
     )
+
+
+def _same_secret(given: str, expected: str) -> bool:
+    """Timing-safe compare that also copes with non-ASCII header values."""
+    return hmac.compare_digest(given.encode(), expected.encode())
 
 
 def stream_twiml(url: str, parameters: dict[str, str] | None = None) -> str:
@@ -187,12 +199,34 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         twiml = stream_twiml(stream_url(base), {"bridge": bridge.id, "role": "caller"})
         return Response(twiml, media_type="application/xml")
 
+    @app.get("/agent")
+    async def agent_console() -> HTMLResponse:
+        return HTMLResponse(AGENT_PAGE.read_text(encoding="utf-8"))
+
+    @app.post("/agent/token")
+    async def agent_token(request: Request) -> JSONResponse:
+        if not settings.agent_console_enabled:
+            raise HTTPException(404, "the agent console is not set up")
+        token = request.headers.get("x-crossline-token", "")
+        if not _same_secret(token, settings.admin_token):
+            raise HTTPException(401, "missing or wrong X-Crossline-Token")
+        identity = settings.agent_client_identity
+        jwt = voice_token(
+            settings.twilio_account_sid,
+            settings.twilio_api_key_sid,
+            settings.twilio_api_key_secret,
+            identity=identity,
+        )
+        return JSONResponse(
+            {"token": jwt, "identity": identity}, headers={"Cache-Control": "no-store"}
+        )
+
     @app.post("/bridge/start")
     async def bridge_start(request: Request) -> dict:
         token = request.headers.get("x-crossline-token", "")
         if not settings.admin_token or not settings.bridge_mode:
             raise HTTPException(404, "bridge start is not enabled")
-        if not hmac.compare_digest(token, settings.admin_token):
+        if not _same_secret(token, settings.admin_token):
             raise HTTPException(401, "missing or wrong X-Crossline-Token")
         body = await request.json()
         caller_number = body.get("caller_number")

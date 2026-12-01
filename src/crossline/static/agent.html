@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crossline agent console</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2563eb; --ok: #16a34a; --bad: #dc2626; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  p.hint { margin-top: 0; opacity: .7; }
+  .card { border: 1px solid #8884; border-radius: 12px; padding: 1.25rem; margin-top: 1rem; }
+  #status { font-weight: 600; font-size: 1.1rem; }
+  #status.online { color: var(--ok); } #status.ringing { color: var(--accent); }
+  #status.error { color: var(--bad); }
+  input { font: inherit; padding: .5rem .6rem; border-radius: 8px; border: 1px solid #8886; width: 100%; box-sizing: border-box; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+  button { font: inherit; padding: .55rem 1.1rem; border-radius: 8px; border: 0; cursor: pointer; color: #fff; background: var(--accent); }
+  button.ok { background: var(--ok); } button.bad { background: var(--bad); }
+  button.plain { background: #8883; color: inherit; }
+  button[hidden], .card[hidden] { display: none; }
+  #log { font: 13px/1.4 ui-monospace, monospace; opacity: .75; white-space: pre-wrap; max-height: 12rem; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Crossline agent console</h1>
+<p class="hint">Answer translated calls here. Use headphones, so the caller doesn't hear their own translation.</p>
+
+<div class="card" id="login">
+  <label for="token">Crossline admin token</label>
+  <input id="token" type="password" autocomplete="current-password">
+  <div class="row"><button id="online">Go online</button></div>
+</div>
+
+<div class="card">
+  <div id="status">Offline</div>
+  <div id="from"></div>
+  <div class="row">
+    <button id="answer" class="ok" hidden>Answer</button>
+    <button id="decline" class="bad" hidden>Decline</button>
+    <button id="mute" class="plain" hidden>Mute</button>
+    <button id="hangup" class="bad" hidden>Hang up</button>
+  </div>
+</div>
+
+<div class="card"><div id="log"></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.19.0/dist/twilio.min.js"
+        integrity="sha384-LKnNCDWv6qCuw9k9pq/kS8ojQ2G6nbxXziGdvyMXvRfhggm36v8sWm2X037L1gre"
+        crossorigin="anonymous"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let device = null;
+let current = null;
+
+function log(text) {
+  $("log").textContent = `${new Date().toLocaleTimeString()}  ${text}\n` + $("log").textContent;
+}
+
+function setStatus(text, kind = "") {
+  $("status").textContent = text;
+  $("status").className = kind;
+}
+
+function show(...ids) {
+  for (const id of ["answer", "decline", "mute", "hangup"]) $(id).hidden = !ids.includes(id);
+}
+
+async function fetchToken() {
+  const response = await fetch("/agent/token", {
+    method: "POST",
+    headers: { "X-Crossline-Token": $("token").value },
+  });
+  if (response.status === 401) throw new Error("wrong admin token");
+  if (response.status === 404) throw new Error("the agent console isn't set up on the server (see .env.example)");
+  if (!response.ok) throw new Error(`token request failed (${response.status})`);
+  return (await response.json()).token;
+}
+
+function idle() {
+  current = null;
+  $("from").textContent = "";
+  $("mute").textContent = "Mute";
+  show();
+  setStatus("Online: waiting for calls", "online");
+}
+
+function handleIncoming(call) {
+  if (current) {  // one call at a time: Crossline tells the second caller nobody is free
+    log("second call while busy: declined");
+    call.reject();
+    return;
+  }
+  current = call;
+  setStatus("Incoming translated call", "ringing");
+  $("from").textContent = "The caller hears a hold message until you answer.";
+  show("answer", "decline");
+  log("incoming call");
+  const ended = (text) => () => { if (current === call) { log(text); idle(); } };
+  call.on("accept", () => {
+    $("from").textContent = "";
+    setStatus("In call", "online");
+    show("mute", "hangup");
+    log("answered");
+  });
+  call.on("disconnect", ended("call ended"));
+  call.on("cancel", ended("caller hung up before you answered"));
+  call.on("reject", ended("declined"));
+  call.on("error", (e) => log(`call error: ${e.message}`));
+}
+
+function offline(text) {
+  if (current) return;  // keep the in-call buttons; the SDK reconnects by itself
+  setStatus(text, text.startsWith("Error") ? "error" : "");
+  if (device) { const old = device; device = null; old.destroy(); }
+  $("login").hidden = false;
+  $("online").disabled = false;
+}
+
+async function goOnline() {
+  if (device || $("online").disabled) return;  // already online or connecting
+  $("online").disabled = true;
+  try {
+    const token = await fetchToken();
+    device = new Twilio.Device(token, { codecPreferences: ["opus", "pcmu"], closeProtection: true });
+    device.on("registered", () => {
+      $("login").hidden = true;
+      if (!current) idle();
+      log("online");
+    });
+    device.on("unregistered", () => offline("Offline: click Go online again"));
+    device.on("error", (e) => {
+      log(`error: ${e.message}`);
+      if (e.code === 20104) offline("Offline: the token expired, click Go online again");
+      else if (!current) setStatus(`Error: ${e.message}`, "error");
+    });
+    device.on("incoming", handleIncoming);
+    device.on("tokenWillExpire", async () => {
+      try { device.updateToken(await fetchToken()); log("token renewed"); }
+      catch (e) { log(`couldn't renew the token: ${e.message}`); }
+    });
+    await device.register();
+  } catch (e) {
+    if (device) { const old = device; device = null; old.destroy(); }
+    setStatus(`Error: ${e.message}`, "error");
+    $("online").disabled = false;
+  }
+}
+
+$("online").addEventListener("click", goOnline);
+$("token").addEventListener("keydown", (e) => { if (e.key === "Enter") goOnline(); });
+$("answer").addEventListener("click", () => current && current.accept());
+$("decline").addEventListener("click", () => current && current.reject());
+$("hangup").addEventListener("click", () => current && current.disconnect());
+$("mute").addEventListener("click", () => {
+  if (!current) return;
+  const muted = !current.isMuted();
+  current.mute(muted);
+  $("mute").textContent = muted ? "Unmute" : "Mute";
+});
+</script>
+</body>
+</html>

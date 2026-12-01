@@ -73,7 +73,7 @@ def bridge_client(twilio_status=201, **extra):
         return httpx.Response(twilio_status, json={"sid": "CAagent"})
 
     twilio_client = TwilioClient("AC1", "t", transport=httpx.MockTransport(handler))
-    app = create_app(Settings(_env_file=None, **BRIDGE, **extra), twilio_client=twilio_client)
+    app = create_app(Settings(_env_file=None, **(BRIDGE | extra)), twilio_client=twilio_client)
     return TestClient(app), app, placed
 
 
@@ -279,3 +279,72 @@ def test_streaming_voice_setting_reaches_the_demo_call(caplog):
             pass
         ws.send_text('{"event": "stop", "stop": {}}')
     assert any("voice streamed" in r.getMessage() for r in caplog.records)
+
+
+# --- Browser agent console -------------------------------------------------
+
+CONSOLE = dict(
+    agent_number="client:agent",
+    twilio_api_key_sid="SK1",
+    twilio_api_key_secret="keysecret",
+    admin_token="s3cret",
+)
+
+
+def _jwt_body(token: str) -> dict:
+    import base64
+
+    segment = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)))
+
+
+def test_agent_console_page_loads_the_pinned_twilio_sdk():
+    response = client().get("/agent")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "@twilio/voice-sdk@2.19.0/dist/twilio.min.js" in response.text
+    assert 'integrity="sha384-' in response.text  # the CDN file can't be swapped
+    assert "/agent/token" in response.text
+
+
+def test_agent_token_needs_the_admin_token():
+    client, _, _ = bridge_client(**CONSOLE)
+    assert client.post("/agent/token").status_code == 401
+    wrong = client.post("/agent/token", headers={"X-Crossline-Token": "nope"})
+    assert wrong.status_code == 401
+
+
+def test_agent_token_lets_the_browser_receive_calls_as_the_agent():
+    client, _, _ = bridge_client(**CONSOLE)
+    response = client.post("/agent/token", headers={"X-Crossline-Token": "s3cret"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["identity"] == "agent"
+    grants = _jwt_body(body["token"])["grants"]
+    assert grants == {"identity": "agent", "voice": {"incoming": {"allow": True}}}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_agent_token_is_off_unless_fully_set_up():
+    no_key, _, _ = bridge_client(agent_number="client:agent", admin_token="s3cret")
+    phone_agent, _, _ = bridge_client(
+        twilio_api_key_sid="SK1", twilio_api_key_secret="k", admin_token="s3cret"
+    )
+    for c in (no_key, phone_agent):  # no API key, or the agent is on a real phone
+        assert c.post("/agent/token", headers={"X-Crossline-Token": "s3cret"}).status_code == 404
+
+
+def test_incoming_call_rings_the_browser_agent():
+    client, _, placed = bridge_client(**CONSOLE)
+    client.post("/twilio/voice", data={"From": "+911234", "CallSid": "CAcaller"})
+    assert wait_for(lambda: placed)
+    assert placed[0]["To"] == ["client:agent"]
+    assert 'value="agent"' in placed[0]["Twiml"][0]
+
+
+def test_a_non_ascii_token_header_is_rejected_not_a_server_error():
+    client, _, placed = bridge_client(**CONSOLE)
+    odd = {"X-Crossline-Token": "é".encode("latin-1")}
+    assert client.post("/agent/token", headers=odd).status_code == 401
+    started = client.post("/bridge/start", json={"caller_number": "+91"}, headers=odd)
+    assert started.status_code == 401 and placed == []

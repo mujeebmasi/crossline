@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     twilio_account_sid: str | None = None
     twilio_auth_token: str | None = None
     twilio_number: str | None = None  # your Twilio number, used as caller ID for the agent call
+    # Browser agent console (GET /agent): set agent_number to "client:agent" and give
+    # a Twilio API key (Console -> API keys); the agent then answers in a browser.
+    twilio_api_key_sid: str | None = None  # "SK..."
+    twilio_api_key_secret: str | None = None
     caller_stt: str | None = None  # optional override for the caller -> agent direction
     # Let speech-to-text detect the caller's language (callers mix Telugu, Hindi and
     # Urdu). Replies to the caller are still spoken in source_language.
@@ -39,6 +43,25 @@ class Settings(BaseSettings):
     # Required in the X-Crossline-Token header to start calls with POST /bridge/start.
     # Leave unset to turn that endpoint off (it places real, paid calls).
     admin_token: str | None = None
+
+    @property
+    def agent_client_identity(self) -> str | None:
+        """The browser console's identity ("agent" for "client:agent"), or None."""
+        if self.agent_number and self.agent_number.startswith("client:"):
+            return self.agent_number.removeprefix("client:") or None
+        return None
+
+    @property
+    def agent_console_enabled(self) -> bool:
+        return all(
+            (
+                self.agent_client_identity,
+                self.twilio_account_sid,
+                self.twilio_api_key_sid,
+                self.twilio_api_key_secret,
+                self.admin_token,
+            )
+        )
 
     @property
     def bridge_mode(self) -> bool:
