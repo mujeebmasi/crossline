@@ -42,3 +42,17 @@ def test_builds_text_from_reason_and_summary():
     assert text == "Reason: order not delivered. Caller ordered 10 days ago."
     assert caller is None
     assert briefing_from_webhook({}) == (None, None)
+
+
+def test_reads_bolnas_real_webhook_shape():
+    # Shape seen on a real Bolna transfer: the whole execution record, Telugu text.
+    body = {
+        "reason": "కస్టమర్ అసంతృప్తి వ్యక్తం చేశారు.",
+        "summary": "ముజీబ్ గారు తన ఆర్డర్ ఆలస్యంగా రావడం గురించి ఫిర్యాదు చేశారు.",
+        "user_number": "+916302138327",
+        "transfer_to": "+14722389244",
+        "telephony_data": {"provider": "vobiz"},
+    }
+    text, caller = briefing_from_webhook(body)
+    assert caller == "+916302138327"
+    assert ".." not in text and text.startswith("Reason: కస్టమర్")

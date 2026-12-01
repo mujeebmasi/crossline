@@ -51,11 +51,12 @@ class BriefingStore:
 def briefing_from_webhook(body: dict) -> tuple[str | None, str | None]:
     """Build (briefing text, caller number) from a transfer webhook body.
 
-    Field names follow the template suggested in this repo's docs for Bolna's
-    pre-call webhook: {"reason": "%(reason)s", "summary": "%(summary)s"}.
+    Bolna's pre-call webhook sends its whole execution record (seen on a real
+    transfer): `reason` and `summary` in the agent's language, and the caller's
+    number as `user_number`. Other names are accepted for other platforms.
     """
-    reason = (body.get("reason") or body.get("transfer_reason") or "").strip()
+    reason = (body.get("reason") or body.get("transfer_reason") or "").strip().rstrip(".")
     summary = (body.get("summary") or body.get("conversation_summary") or "").strip()
     parts = [p for p in (f"Reason: {reason}." if reason else "", summary) if p]
-    caller = body.get("caller_number") or None
+    caller = body.get("user_number") or body.get("caller_number") or None
     return (" ".join(parts) or None), caller

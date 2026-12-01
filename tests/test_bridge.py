@@ -329,3 +329,12 @@ async def test_hold_message_is_skipped_if_the_agent_joined_while_it_was_prepared
     gate.set()
     await attaching
     assert caller_wire.count("media") == 0  # no "please wait" once they're talking
+
+
+async def test_a_briefing_in_the_callers_language_is_translated_for_the_agent():
+    bridge, to_agent_tts, _ = make_bridge(briefing="ఆర్డర్ ఆలస్యం")  # Telugu, from Bolna
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    assert to_agent_tts.said[0] == ("[en] ఆర్డర్ ఆలస్యం", "en")  # FakeTranslator's marker

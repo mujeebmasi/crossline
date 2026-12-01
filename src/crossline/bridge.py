@@ -25,6 +25,30 @@ log = logging.getLogger("crossline.bridge")
 
 HangUp = Callable[[str], Awaitable[None]]
 
+# Unicode blocks of Indian scripts -> the language most callers write in them.
+_SCRIPTS = [
+    (0x0900, 0x097F, "hi"),  # Devanagari (Hindi, Marathi)
+    (0x0980, 0x09FF, "bn"),
+    (0x0A00, 0x0A7F, "pa"),
+    (0x0A80, 0x0AFF, "gu"),
+    (0x0B00, 0x0B7F, "od"),
+    (0x0B80, 0x0BFF, "ta"),
+    (0x0C00, 0x0C7F, "te"),
+    (0x0C80, 0x0CFF, "kn"),
+    (0x0D00, 0x0D7F, "ml"),
+]
+
+
+def script_language(text: str) -> str | None:
+    """The language of the first Indian-script letter in `text`, or None (e.g. English)."""
+    for char in text:
+        code = ord(char)
+        for start, end, language in _SCRIPTS:
+            if start <= code <= end:
+                return language
+    return None
+
+
 # Final Twilio call statuses that mean the person never joined.
 UNANSWERED = {"busy", "no-answer", "failed", "canceled"}
 
@@ -94,6 +118,19 @@ class Bridge:
         if self.caller and self.agent and not self.connected:
             await self._connect()
 
+    async def _briefing_for_agent(self, text: str) -> str:
+        """Bolna writes its summary in the caller's language (seen on a real
+        transfer); translate it into the agent's language. English stays as is."""
+        source = script_language(text)
+        target = self.caller_to_agent.target
+        if source is None or source == target:
+            return text
+        try:
+            return await self.caller_to_agent.translator.translate(text, source, target)
+        except ProviderError as exc:
+            log.warning("bridge %s: couldn't translate the briefing: %s", self.id, exc)
+            return text
+
     async def _connect(self) -> None:
         self._to_agent = Interpreter(
             self.caller_to_agent,
@@ -108,8 +145,9 @@ class Bridge:
             stream_voice=self.stream_voice,
         )
         if self.briefing:
+            text = await self._briefing_for_agent(self.briefing)
             tts = self.caller_to_agent.tts
-            await self._speak(self.agent, tts, self.briefing, self.caller_to_agent.target)
+            await self._speak(self.agent, tts, text, self.caller_to_agent.target)
         waiting, self._waiting = self._waiting, []
         for turn, said_at in waiting:
             await self._to_agent.on_turn(turn, detected_at=said_at, held=True)
