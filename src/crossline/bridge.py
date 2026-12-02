@@ -19,7 +19,7 @@ from crossline.interpreter import Interpreter, TurnRecord
 from crossline.pipeline.chained import ChainedPipeline
 from crossline.providers.base import ProviderError, TextToSpeech
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import TurnEnded
+from crossline.turn.detector import TurnEnded, TurnMayEnd
 
 log = logging.getLogger("crossline.bridge")
 
@@ -177,14 +177,14 @@ class Bridge:
         await leg.play(speech.pcm16, speech.sample_rate)
         return len(speech.pcm16) / 2 / speech.sample_rate
 
-    async def _caller_turn(self, turn: TurnEnded) -> None:
+    async def _caller_turn(self, turn: TurnEnded | TurnMayEnd) -> None:
         if self._to_agent:
             await self._to_agent.on_turn(turn)
-        else:
+        elif isinstance(turn, TurnEnded):  # an early-start hint is no use on hold
             # Translated once the agent joins; keep when it was said, for its timings.
             self._waiting.append((turn, time.perf_counter()))
 
-    async def _agent_turn(self, turn: TurnEnded) -> None:
+    async def _agent_turn(self, turn: TurnEnded | TurnMayEnd) -> None:
         if self._to_caller:
             await self._to_caller.on_turn(turn)
 

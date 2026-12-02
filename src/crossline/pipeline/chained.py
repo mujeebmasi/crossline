@@ -56,7 +56,10 @@ class ChainedPipeline:
 
     async def translate_turn(self, pcm16: bytes, sample_rate: int) -> TurnResult:
         """Understand the turn, then make the whole translated clip."""
-        result = await self.understand(pcm16, sample_rate)
+        return await self.speak(await self.understand(pcm16, sample_rate))
+
+    async def speak(self, result: TurnResult) -> TurnResult:
+        """Make the whole voice for an understood turn."""
         if not result.translated_text:
             return result
         start = time.perf_counter()
@@ -64,9 +67,11 @@ class ChainedPipeline:
         timings = Timings(result.timings.stt_ms, result.timings.translate_ms, _ms_since(start))
         return TurnResult(result.source_text, result.translated_text, speech, timings)
 
-    async def understand(self, pcm16: bytes, sample_rate: int) -> TurnResult:
+    async def understand(self, pcm16: bytes, sample_rate: int, remember: bool = True) -> TurnResult:
         """Speech-to-text and translation only (speech is None): the caller makes the
-        voice, for example by streaming it."""
+        voice, for example by streaming it. `remember=False` keeps the translation out
+        of the context (an early start that may be thrown away); call `remember` if
+        it's used."""
         start = time.perf_counter()
         transcript = await self.stt.transcribe(pcm16, sample_rate, self.stt_language)
         stt_ms = _ms_since(start)
@@ -89,5 +94,11 @@ class ChainedPipeline:
             )
             translate_ms = _ms_since(start)
 
-        self._context.append(translated)
+        if remember:
+            self.remember(translated)
         return TurnResult(text, translated, None, Timings(stt_ms, translate_ms, 0.0))
+
+    def remember(self, translated: str) -> None:
+        """Add a used translation to the context for the next turns."""
+        if translated:
+            self._context.append(translated)

@@ -3,7 +3,13 @@
 import numpy as np
 import pytest
 
-from crossline.turn.detector import NoiseIgnored, SpeechStarted, TurnDetector, TurnEnded
+from crossline.turn.detector import (
+    NoiseIgnored,
+    SpeechStarted,
+    TurnDetector,
+    TurnEnded,
+    TurnMayEnd,
+)
 
 RATE = 16000
 rng = np.random.default_rng(11)
@@ -117,3 +123,45 @@ def test_speech_over_a_steady_noisy_line_is_still_split_into_turns():
     events = run(audio)
     assert len(turns(events)) == 2
     assert not any(isinstance(e, TurnEnded) and e.ended_at_ms < 20_000 for e in events)
+
+
+# Early start: a hint after a short quiet, so translation can begin before the turn ends.
+
+
+def early(events) -> list[TurnMayEnd]:
+    return [e for e in events if isinstance(e, TurnMayEnd)]
+
+
+def test_early_start_hints_once_before_the_turn_ends_with_the_same_audio():
+    events = run(silence(500) + speech(1000) + silence(1000), early_ms=200)
+    (hint,) = early(events)
+    (turn,) = turns(events)
+    assert events.index(hint) < events.index(turn)
+    assert hint.at_ms == pytest.approx(1500 + 200, abs=40)  # speech end + 200 ms of quiet
+    assert hint.pcm16 == turn.pcm16  # so a translation started early can be used as is
+
+
+def test_early_start_is_off_unless_asked_for():
+    assert early(run(silence(500) + speech(1000) + silence(1000))) == []
+
+
+def test_speech_after_a_short_pause_makes_a_new_hint_and_only_the_last_one_matches():
+    audio = silence(500) + speech(1000) + silence(300) + speech(800) + silence(1000)
+    events = run(audio, early_ms=200)
+    first, last = early(events)
+    (turn,) = turns(events)
+    assert first.pcm16 != turn.pcm16  # the speaker carried on: that hint is stale
+    assert last.pcm16 == turn.pcm16
+
+
+def test_early_start_never_hints_for_noise():
+    events = run(silence(500) + speech(200) + silence(1000), early_ms=200)
+    assert early(events) == [] and turns(events) == []
+
+
+def test_early_start_waits_for_the_kept_tail_so_the_audio_still_matches():
+    events = run(silence(500) + speech(1000) + silence(1000), early_ms=40, tail_ms=100)
+    (hint,) = early(events)
+    (turn,) = turns(events)
+    assert hint.pcm16 == turn.pcm16
+    assert hint.at_ms == pytest.approx(1500 + 100, abs=40)

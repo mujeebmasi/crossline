@@ -348,3 +348,23 @@ def test_a_non_ascii_token_header_is_rejected_not_a_server_error():
     assert client.post("/agent/token", headers=odd).status_code == 401
     started = client.post("/bridge/start", json={"caller_number": "+91"}, headers=odd)
     assert started.status_code == 401 and placed == []
+
+
+def test_early_start_is_on_by_default_and_can_be_turned_off(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="crossline.interpreter")
+
+    def demo_call(**settings) -> str:
+        caplog.clear()
+        with client(**settings).websocket_connect("/twilio/stream") as ws:
+            ws.send_text(start_message())
+            for message in media_messages(silence(400) + speech(1000) + silence(800)):
+                ws.send_text(message)
+            while json.loads(ws.receive_text())["event"] != "mark":
+                pass
+            ws.send_text('{"event": "stop", "stop": {}}')
+        return " | ".join(r.getMessage() for r in caplog.records if "turn:" in r.getMessage())
+
+    assert "early start" in demo_call()
+    assert "early start" not in demo_call(early_start_ms=0)

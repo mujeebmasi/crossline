@@ -338,3 +338,15 @@ async def test_a_briefing_in_the_callers_language_is_translated_for_the_agent():
     await bridge.attach("caller", caller)
     await bridge.attach("agent", agent)
     assert to_agent_tts.said[0] == ("[en] ఆర్డర్ ఆలస్యం", "en")  # FakeTranslator's marker
+
+
+async def test_an_early_start_hint_said_on_hold_is_not_kept():
+    from crossline.turn.detector import TurnMayEnd
+
+    def fake() -> ChainedPipeline:
+        return ChainedPipeline(FakeSpeechToText(), FakeTranslator(), FakeTextToSpeech(), "te", "en")
+
+    bridge = Bridge("b1", fake(), fake())
+    hint = TurnMayEnd(pcm16=bytes(1600), sample_rate=16000, at_ms=900)
+    await bridge._caller_turn(hint)
+    assert bridge._waiting == []

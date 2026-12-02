@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # Play the translated voice piece by piece as it's made (Sarvam streaming),
     # instead of waiting for the whole clip.
     stream_tts: bool = False
+    # Early start: begin speech-to-text and translation after this much quiet (ms),
+    # instead of waiting for the whole 500 ms end-of-turn pause; the work is dropped
+    # if the speaker carries on. Saves up to ~300 ms a turn; mid-sentence pauses
+    # cost a few extra Sarvam requests. 0 turns it off.
+    early_start_ms: int = 200
     # Played to the caller (in their language) while the agent's phone rings.
     # Native speakers: please check this sentence.
     hold_message: str | None = "దయచేసి వేచి ఉండండి, మిమ్మల్ని మా బృందంతో కలుపుతున్నాము."

@@ -4,6 +4,9 @@ Feed 16-bit mono PCM in chunks of any size; get events back:
 - SpeechStarted: the caller began speaking (useful for barge-in).
 - TurnEnded: the caller finished; carries the turn's audio, ready for speech-to-text.
 - NoiseIgnored: a sound too short to be speech (a click, a breath, a bump).
+- TurnMayEnd (only with `early_ms`): the speaker has been quiet a little while.
+  If the quiet lasts, the turn ends with exactly this audio, so translation can
+  start now instead of after the whole pause ("early start").
 
 Rules (from meet-translate's real calls):
 - a turn ends after `pause_ms` of quiet;
@@ -40,12 +43,19 @@ class TurnEnded:
 
 
 @dataclass(frozen=True)
+class TurnMayEnd:
+    pcm16: bytes  # equal to the TurnEnded audio if the speaker doesn't carry on
+    sample_rate: int
+    at_ms: float
+
+
+@dataclass(frozen=True)
 class NoiseIgnored:
     duration_ms: float
     at_ms: float
 
 
-Event = SpeechStarted | TurnEnded | NoiseIgnored
+Event = SpeechStarted | TurnEnded | TurnMayEnd | NoiseIgnored
 
 
 class TurnDetector:
@@ -59,10 +69,14 @@ class TurnDetector:
         pre_roll_ms: float = 200,
         tail_ms: float = 100,
         vad: VoiceActivityDetector | None = None,
+        early_ms: float | None = None,  # hint (TurnMayEnd) after this much quiet
     ) -> None:
         self.sample_rate, self.frame_ms = sample_rate, frame_ms
         self.pause_ms, self.min_speech_ms, self.max_turn_ms = pause_ms, min_speech_ms, max_turn_ms
         self.tail_frames = round(tail_ms / frame_ms)
+        # Never before the kept tail is in, so the hint's audio equals the turn's.
+        self.early_ms = max(early_ms, self.tail_frames * frame_ms) if early_ms else None
+        self._hinted = False  # a TurnMayEnd was sent for the current pause
         self.vad = vad or EnergyVad()
         self._frame_bytes = sample_rate * frame_ms // 1000 * 2
         self._pending = b""
@@ -105,21 +119,36 @@ class TurnDetector:
             self._pre_roll.clear()
             self._turn.append(frame)
             self._last_loud_end_ms, self._last_loud_index = self._now_ms, len(self._turn) - 1
+            self._hinted = False
             return [SpeechStarted(at_ms=frame_start)]
 
         self._turn.append(frame)
         if loud:
             self._last_loud_end_ms, self._last_loud_index = self._now_ms, len(self._turn) - 1
-        if self._now_ms - self._last_loud_end_ms >= self.pause_ms:
+            self._hinted = False  # the speaker carried on
+        quiet_ms = self._now_ms - self._last_loud_end_ms
+        if quiet_ms >= self.pause_ms:
             return [self._finish("pause")]
         if self._now_ms - self._start_ms >= self.max_turn_ms:
             return [self._finish("max_length")]
+        if (
+            self.early_ms is not None
+            and not self._hinted
+            and quiet_ms >= self.early_ms
+            and self._last_loud_end_ms - self._start_ms >= self.min_speech_ms
+        ):
+            self._hinted = True
+            return [TurnMayEnd(b"".join(self._kept()), self.sample_rate, at_ms=self._now_ms)]
         return []
+
+    def _kept(self) -> list[bytes]:
+        """The turn's audio up to the last loud frame plus the tail."""
+        return self._turn[: self._last_loud_index + 1 + self.tail_frames]
 
     def _finish(self, reason: str) -> Event:
         self._speaking = False
         speech_ms = self._last_loud_end_ms - self._start_ms
-        keep = self._turn[: self._last_loud_index + 1 + self.tail_frames]
+        keep = self._kept()
         self._turn = []
         if speech_ms < self.min_speech_ms:
             return NoiseIgnored(duration_ms=speech_ms, at_ms=self._start_ms)

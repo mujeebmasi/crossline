@@ -10,7 +10,7 @@ from crossline.pipeline.chained import ChainedPipeline, Timings
 from crossline.providers.base import ProviderError
 from crossline.providers.fake import FakeSpeechToText, FakeTextToSpeech, FakeTranslator
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import TurnEnded
+from crossline.turn.detector import TurnEnded, TurnMayEnd
 
 
 async def new_output_leg() -> PhoneLeg:
@@ -214,4 +214,80 @@ async def test_a_reply_never_heard_is_not_recorded_as_played():
     await interpreter.on_turn(turn())
     await interpreter.drain()
     assert interpreter.records == []
+    await interpreter.close()
+
+
+# Early start: understanding begins on the TurnMayEnd hint, before the turn ends.
+
+
+class CountingSpeechToText(FakeSpeechToText):
+    def __init__(self, delay_s: float) -> None:
+        super().__init__(delay_s=delay_s)
+        self.calls = 0
+
+    async def transcribe(self, pcm16, sample_rate, language):
+        self.calls += 1
+        return await super().transcribe(pcm16, sample_rate, language)
+
+
+def slow_pipeline(stt: FakeSpeechToText) -> ChainedPipeline:
+    return ChainedPipeline(stt, FakeTranslator(delay_s=0.1), FakeTextToSpeech(), "te", "en")
+
+
+def hint(pcm16: bytes) -> TurnMayEnd:
+    return TurnMayEnd(pcm16=pcm16, sample_rate=16000, at_ms=1200)
+
+
+async def test_a_hint_starts_translating_early_and_the_turn_reuses_it():
+    stt = CountingSpeechToText(delay_s=0.2)
+    p = slow_pipeline(stt)
+    interpreter = Interpreter(p, output=await new_output_leg())
+    the_turn = turn()
+    await interpreter.on_turn(hint(the_turn.pcm16))
+    await asyncio.sleep(0.25)  # the rest of the pause
+    await interpreter.on_turn(the_turn)
+    await interpreter.drain()
+    (rec,) = interpreter.records
+    assert stt.calls == 1
+    assert rec.head_start_ms >= 240
+    assert rec.turn_to_first_audio_ms < 150  # stt + translate (300 ms) mostly done already
+    assert list(p._context) == ["my order hasn't arrived yet"]  # remembered once
+    await interpreter.close()
+
+
+async def test_a_stale_hint_is_dropped_when_the_speaker_carried_on():
+    stt = CountingSpeechToText(delay_s=0.2)
+    interpreter = Interpreter(slow_pipeline(stt), output=await new_output_leg())
+    await interpreter.on_turn(hint(b"\x02\x00" * 800))  # the first half of the turn
+    await asyncio.sleep(0.05)
+    await interpreter.on_turn(turn())  # the whole turn: different audio
+    await interpreter.drain()
+    (rec,) = interpreter.records
+    assert stt.calls == 2 and rec.head_start_ms == 0
+    assert rec.turn_to_first_audio_ms >= 290  # translated from scratch
+    assert not interpreter._early  # nothing left running
+    await interpreter.close()
+
+
+async def test_a_hinted_turn_that_fails_is_reported_like_any_other():
+    class Broken(FakeSpeechToText):
+        async def transcribe(self, pcm16, sample_rate, language):
+            raise ProviderError("fake", "down", 503)
+
+    interpreter = Interpreter(slow_pipeline(Broken()), output=await new_output_leg())
+    the_turn = turn()
+    await interpreter.on_turn(hint(the_turn.pcm16))
+    await asyncio.sleep(0.01)
+    await interpreter.on_turn(the_turn)
+    await interpreter.drain()
+    assert interpreter.records == [] and len(interpreter.errors) == 1
+    await interpreter.close()
+
+
+async def test_hints_for_turns_said_on_hold_are_ignored():
+    stt = CountingSpeechToText(delay_s=0.0)
+    interpreter = Interpreter(slow_pipeline(stt), output=await new_output_leg())
+    await interpreter.on_turn(hint(turn().pcm16), held=True)
+    await asyncio.sleep(0.01)
+    assert stt.calls == 0
     await interpreter.close()

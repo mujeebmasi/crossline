@@ -4,6 +4,12 @@
 plays the speech on an output leg. In the one-phone demo the output leg is the
 same as the input leg (you hear your own words translated); in the bridge the
 output is the other person's leg.
+
+Early start: a `TurnMayEnd` hint (the speaker paused briefly) starts speech-to-text
+and translation at once. If the turn then ends with the same audio, that work is
+used, so most of it is already done when the pause is over; if the speaker
+carried on, it's dropped. (Its translation may miss the context of the turn
+before it, if that one was still being translated.)
 """
 
 import asyncio
@@ -16,7 +22,7 @@ from dataclasses import dataclass
 from crossline.pipeline.chained import ChainedPipeline, Timings
 from crossline.providers.base import ProviderError
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import TurnEnded
+from crossline.turn.detector import TurnEnded, TurnMayEnd
 
 log = logging.getLogger("crossline.interpreter")
 
@@ -32,11 +38,22 @@ class TurnRecord:
     first_turn: bool = False  # the first turn this direction handled (cold connections)
     held: bool = False  # said on hold, before the other person joined (kept out of stats)
     voice_ms: float = 0.0  # the whole voice, start to last piece (= tts when not streamed)
+    early_start: bool = False  # understood from an early-start hint
+    head_start_ms: float = 0.0  # understanding began this long before the turn was detected
 
     @property
     def speech_end_to_audio_ms(self) -> float:
         """Speaker stopped -> first translated audio sent: the number to make small."""
         return round(self.endpoint_ms + self.turn_to_first_audio_ms, 1)
+
+
+@dataclass
+class Early:
+    """An understanding started on a TurnMayEnd hint."""
+
+    pcm16: bytes
+    task: asyncio.Task
+    started: float  # perf_counter
 
 
 def _ms_since(start: float) -> float:
@@ -105,24 +122,50 @@ class Interpreter:
         self.stream_voice = stream_voice
         self.records: list[TurnRecord] = []
         self.errors: list[str] = []
-        self._queue: asyncio.Queue[tuple[TurnEnded, float, bool]] = asyncio.Queue()
+        self._queue: asyncio.Queue[tuple[TurnEnded, float, bool, Early | None]] = asyncio.Queue()
+        self._early: list[Early] = []  # understandings started on a hint, not yet used
         self._taken = 0  # turns taken off the queue so far
         self._worker = asyncio.create_task(self._run())
 
     async def on_turn(
-        self, turn: TurnEnded, detected_at: float | None = None, held: bool = False
+        self, turn: TurnEnded | TurnMayEnd, detected_at: float | None = None, held: bool = False
     ) -> None:
         """Queue a finished turn. `detected_at` (perf_counter) defaults to now; pass
-        the original time for a turn that waited elsewhere (e.g. said on hold)."""
+        the original time for a turn that waited elsewhere (e.g. said on hold).
+        A TurnMayEnd hint starts understanding early (not for turns said on hold)."""
+        if isinstance(turn, TurnMayEnd):
+            if not held:
+                self._start_early(turn)
+            return
         at = time.perf_counter() if detected_at is None else detected_at
-        await self._queue.put((turn, at, held))
+        await self._queue.put((turn, at, held, self._take_early(turn.pcm16)))
+
+    def _start_early(self, hint: TurnMayEnd) -> None:
+        task = asyncio.create_task(
+            self.pipeline.understand(hint.pcm16, hint.sample_rate, remember=False)
+        )
+        # A dropped task's error is not news: the turn gets translated afresh.
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        self._early.append(Early(hint.pcm16, task, time.perf_counter()))
+
+    def _take_early(self, pcm16: bytes) -> "Early | None":
+        """The early start made with exactly this audio; any other is stale (the
+        speaker carried on after that pause), so it's cancelled."""
+        match = None
+        for early in self._early:
+            if match is None and early.pcm16 == pcm16:
+                match = early
+            else:
+                early.task.cancel()
+        self._early.clear()
+        return match
 
     async def _run(self) -> None:
         while True:
-            turn, detected_at, held = await self._queue.get()
+            turn, detected_at, held, early = await self._queue.get()
             self._taken += 1
             try:
-                await self._translate(turn, detected_at, held, first=self._taken == 1)
+                await self._translate(turn, detected_at, held, self._taken == 1, early)
             except ProviderError as exc:
                 log.warning("%s: translation failed: %s", self.name, exc)
                 self.errors.append(str(exc))
@@ -132,19 +175,27 @@ class Interpreter:
             finally:
                 self._queue.task_done()
 
+    async def _understand(self, turn: TurnEnded, early: "Early | None"):
+        if early is None:
+            return await self.pipeline.understand(turn.pcm16, turn.sample_rate)
+        result = await early.task
+        self.pipeline.remember(result.translated_text)
+        return result
+
     async def _translate(
-        self, turn: TurnEnded, detected_at: float, held: bool, first: bool
+        self, turn: TurnEnded, detected_at: float, held: bool, first: bool, early: "Early | None"
     ) -> None:
         queue_ms = _ms_since(detected_at)
+        head_start_ms = round((detected_at - early.started) * 1000, 1) if early else 0.0
+        result = await self._understand(turn, early)
         if self.stream_voice:
-            result = await self.pipeline.understand(turn.pcm16, turn.sample_rate)
             if not result.translated_text:
                 return  # no words were heard
             timings, first_audio_ms, voice_ms = await self._stream_voice(result, detected_at)
             if first_audio_ms is None:
                 return  # no audio came back, or the caller interrupted before any
         else:
-            result = await self.pipeline.translate_turn(turn.pcm16, turn.sample_rate)
+            result = await self.pipeline.speak(result)
             if result.speech is None:
                 return  # no words were heard
             first_audio_ms = _ms_since(detected_at)
@@ -160,11 +211,15 @@ class Interpreter:
             first_turn=first,
             held=held,
             voice_ms=voice_ms,
+            early_start=early is not None,
+            head_start_ms=max(0.0, head_start_ms),
         )
         self.records.append(record)
+        # Understanding still to do after the turn was detected (none if the early start won).
+        left_ms = max(0.0, timings.stt_ms + timings.translate_ms - record.head_start_ms)
         log.info(
             "%s turn: %r -> %r | speech end -> audio %.0f ms = endpoint %.0f + queue %.0f"
-            " + stt %.0f + translate %.0f + tts %.0f (+ %.0f other)%s",
+            " + stt %.0f + translate %.0f + tts %.0f (+ %.0f other)%s%s",
             self.name,
             record.source_text,
             record.translated_text,
@@ -174,7 +229,8 @@ class Interpreter:
             record.timings.stt_ms,
             record.timings.translate_ms,
             record.timings.tts_ms,
-            first_audio_ms - queue_ms - record.timings.total_ms,
+            first_audio_ms - queue_ms - record.timings.tts_ms - left_ms,
+            (f" | early start {record.head_start_ms:.0f} ms ahead" if record.early_start else ""),
             (f" | voice streamed, whole {voice_ms:.0f} ms" if self.stream_voice else "")
             + (" | first turn" if record.first_turn else "")
             + (" | said on hold" if held else ""),
@@ -224,6 +280,7 @@ class Interpreter:
 
     async def close(self) -> None:
         self._worker.cancel()
+        self._take_early(b"")  # cancel early starts nobody will use
         summary = summarize(self.records, failed=len(self.errors))
         if summary is not None:
             log.info(format_summary(self.name, summary))

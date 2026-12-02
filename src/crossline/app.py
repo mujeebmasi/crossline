@@ -40,9 +40,10 @@ from crossline.pipeline.chained import ChainedPipeline
 from crossline.providers import fake, sarvam  # noqa: F401  (register providers)
 from crossline.providers.registry import create
 from crossline.telephony import twilio
-from crossline.telephony.leg import PhoneLeg
+from crossline.telephony.leg import PIPELINE_RATE, PhoneLeg
 from crossline.telephony.twilio_rest import TwilioClient
 from crossline.telephony.twilio_token import voice_token
+from crossline.turn.detector import TurnDetector
 
 AGENT_PAGE = Path(__file__).parent / "static" / "agent.html"
 
@@ -259,7 +260,8 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                 )
                 leg.set_turn_handler(state["interpreter"].on_turn)
 
-        leg = PhoneLeg(websocket.send_text, on_start=on_start)
+        detector = TurnDetector(sample_rate=PIPELINE_RATE, early_ms=settings.early_start_ms or None)
+        leg = PhoneLeg(websocket.send_text, on_start=on_start, detector=detector)
         try:
             while not leg.ended.is_set():
                 await leg.handle(await websocket.receive_text())
