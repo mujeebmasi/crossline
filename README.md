@@ -8,6 +8,8 @@
 **A live phone interpreter for the moment an AI voice agent hands a caller to a human.**
 The caller keeps speaking their Indian language. The support agent hears English and replies in English.
 
+**Website:** [crossline-jet.vercel.app](https://crossline-jet.vercel.app): a replay of a real call, the low-level design and every test call.
+
 ![How Crossline works](docs/architecture.png)
 
 ## The problem
@@ -25,7 +27,7 @@ Voice AI agents (like [Bolna](https://www.bolna.ai)'s) answer most customer call
 | Spoken numbers | **8 / 8** right (order and phone numbers, rupees, kilos, days, a time) |
 | Tests | **215**, all with fake providers (free), CI on every push |
 
-Medians over each call's sentences, from Crossline's per-stage timing log. Robot calls (two simulated phones, real Sarvam models); real phone calls add about 0.1–0.3 s of network. Every call is written up, with what changed before it, in the [project website](web/)'s call log.
+Medians over each call's sentences, from Crossline's per-stage timing log. Robot calls (two simulated phones, real Sarvam models); real phone calls add about 0.1–0.3 s of network. Every call is written up, with what changed before it, in the [website](https://crossline-jet.vercel.app)'s call log.
 
 ## How a hand-off works
 1. The caller talks to **Bolna's AI agent** and asks for a person.
