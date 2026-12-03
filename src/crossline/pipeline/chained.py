@@ -27,6 +27,7 @@ class TurnResult:
     translated_text: str
     speech: Speech | None  # None when nothing was worth translating
     timings: Timings
+    detected: str | None = None  # the language the speaker used, if speech-to-text said
 
 
 def _ms_since(start: float) -> float:
@@ -65,7 +66,9 @@ class ChainedPipeline:
         start = time.perf_counter()
         speech = await self.tts.synthesize(result.translated_text, self.target)
         timings = Timings(result.timings.stt_ms, result.timings.translate_ms, _ms_since(start))
-        return TurnResult(result.source_text, result.translated_text, speech, timings)
+        return TurnResult(
+            result.source_text, result.translated_text, speech, timings, result.detected
+        )
 
     async def understand(self, pcm16: bytes, sample_rate: int, remember: bool = True) -> TurnResult:
         """Speech-to-text and translation only (speech is None): the caller makes the
@@ -79,7 +82,7 @@ class ChainedPipeline:
         text = transcript.text.strip()
         if not text:
             # Breathing or background noise: translating it would invent a sentence.
-            return TurnResult("", "", None, Timings(stt_ms, 0.0, 0.0))
+            return TurnResult("", "", None, Timings(stt_ms, 0.0, 0.0), transcript.detected)
 
         if transcript.language == self.target:
             # The speech-to-text step already produced the target language
@@ -96,7 +99,9 @@ class ChainedPipeline:
 
         if remember:
             self.remember(translated)
-        return TurnResult(text, translated, None, Timings(stt_ms, translate_ms, 0.0))
+        return TurnResult(
+            text, translated, None, Timings(stt_ms, translate_ms, 0.0), transcript.detected
+        )
 
     def remember(self, translated: str) -> None:
         """Add a used translation to the context for the next turns."""

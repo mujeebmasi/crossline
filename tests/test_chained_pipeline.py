@@ -107,3 +107,14 @@ async def test_detected_language_is_what_gets_translated():
     assert stt.asked == ["auto"]  # listen for any language
     assert translator.sources == ["hi"]  # translate from what was actually said
     assert result.translated_text == "did you eat?"
+
+
+async def test_understood_turn_carries_the_detected_language():
+    from crossline.pipeline.chained import ChainedPipeline
+    from crossline.providers.fake import FakeSpeechToText, FakeTextToSpeech, FakeTranslator
+
+    p = ChainedPipeline(
+        FakeSpeechToText(detected="hi"), FakeTranslator(), FakeTextToSpeech(), "te", "en"
+    )
+    result = await p.understand(b"\x01\x00" * 1600, 16000)
+    assert result.detected == "hi"

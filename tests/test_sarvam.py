@@ -156,3 +156,20 @@ async def test_streaming_voice_rejects_a_reply_that_is_not_audio():
     tts = SarvamTextToSpeech(api_key="k", transport=transport)
     with pytest.raises(ProviderError, match="not audio"):
         [p async for p in tts.stream("hi", "en")]
+
+
+async def test_translate_mode_reports_the_language_it_heard():
+    transport, _ = _mock(
+        lambda r: httpx.Response(200, json={"transcript": "My order", "language_code": "ta-IN"})
+    )
+    stt = SarvamSpeechTranslate(api_key="k", transport=transport)
+    result = await stt.transcribe(b"\x01\x00" * 1600, 16000, "auto")
+    assert (result.text, result.language, result.detected) == ("My order", "en", "ta")
+
+
+async def test_transcribe_mode_reports_the_language_it_heard_or_none():
+    transport, _ = _mock(lambda r: httpx.Response(200, json={"transcript": "hello"}))
+    result = await SarvamSpeechToText(api_key="k", transport=transport).transcribe(
+        b"\x01\x00" * 1600, 16000, "en"
+    )
+    assert result.detected is None

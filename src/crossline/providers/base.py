@@ -17,7 +17,8 @@ class ProviderError(Exception):
 @dataclass(frozen=True)
 class Transcript:
     text: str
-    language: str
+    language: str  # the language of `text`
+    detected: str | None = None  # the language that was spoken, if the provider said
 
 
 @dataclass(frozen=True)

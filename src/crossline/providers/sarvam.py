@@ -150,7 +150,11 @@ class SarvamSpeechToText(SpeechToText):
             output_language = _short_language(body.get("language_code")) or "auto"
         else:
             output_language = language
-        return Transcript(text=body.get("transcript") or "", language=output_language)
+        return Transcript(
+            text=body.get("transcript") or "",
+            language=output_language,
+            detected=_short_language(body.get("language_code")),
+        )
 
 
 @register("stt", "sarvam-translate")

@@ -10,12 +10,19 @@ from crossline.providers.registry import register
 class FakeSpeechToText(SpeechToText):
     """Returns a fixed transcript after an optional delay."""
 
-    def __init__(self, text: str = "naa order inka raaledu", delay_s: float = 0.0) -> None:
-        self.text, self.delay_s = text, delay_s
+    def __init__(
+        self,
+        text: str = "naa order inka raaledu",
+        delay_s: float = 0.0,
+        detected: str | None = None,
+    ) -> None:
+        self.text, self.delay_s, self.detected = text, delay_s, detected
 
     async def transcribe(self, pcm16: bytes, sample_rate: int, language: str) -> Transcript:
         await asyncio.sleep(self.delay_s)
-        return Transcript(text=self.text if pcm16 else "", language=language)
+        return Transcript(
+            text=self.text if pcm16 else "", language=language, detected=self.detected
+        )
 
 
 @register("translator", "fake")
