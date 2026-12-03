@@ -11,7 +11,6 @@ Run from the repo root:  uv run python scripts/check_providers.py
 import asyncio
 import glob
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -26,15 +25,9 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv(ROOT / ".env")
 
 
-def render_settings() -> dict[str, str]:
-    """The plain (non-secret) values render.yaml gives the server."""
-    text = (ROOT / "render.yaml").read_text(encoding="utf-8")
-    pairs = re.findall(r"-\s*key:\s*(\S+)[^\n]*\n\s*value:\s*\"?([^\"\n]+)\"?", text)
-    return {key: value.strip() for key, value in pairs if key.startswith("CROSSLINE_")}
+from render_env import use_render_settings  # noqa: E402
 
-
-for key, value in render_settings().items():
-    os.environ[key] = value  # environment variables win over .env in Settings
+use_render_settings()
 
 from crossline.app import build_pipeline, caller_pipeline  # noqa: E402
 from crossline.audio.wav import wav_to_pcm16  # noqa: E402

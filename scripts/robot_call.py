@@ -13,6 +13,9 @@ What it doesn't cover: the phone network itself (a real call adds roughly
 Costs Sarvam only: about Rs 0.5 per sentence, plus the robots' voices the first time.
 
 Run from the repo root:  uv run python scripts/robot_call.py
+The agent's replies clause by clause: add --clauses. Pauses as short as a
+person's (250 ms, not the robot voice's 500+ ms): add --fluent. It runs with
+render.yaml's settings (the server's), not the laptop's .env.
 Free check of the robots themselves (fake providers, tones instead of voices):
                          uv run python scripts/robot_call.py --fake
 Another caller language: --caller-language hi (the call starts in Telugu, as
@@ -46,6 +49,10 @@ if sys.platform == "win32":  # 1 ms timers, so the robots send a frame every 20 
     import ctypes
 
     ctypes.windll.winmm.timeBeginPeriod(1)
+sys.path.insert(0, str(ROOT / "scripts"))
+from render_env import use_render_settings  # noqa: E402
+
+use_render_settings()  # the providers and settings Render runs, not the laptop's .env
 if FAKE:  # environment variables win over .env
     for name in ("STT", "CALLER_STT", "TRANSLATOR", "TTS"):
         os.environ[f"CROSSLINE_{name}"] = "fake"
@@ -97,6 +104,31 @@ CONVERSATION = [  # (speaker, language, sentence)
 BRIEFING = {  # Bolna writes its summary in the caller's language
     "ta": "வாடிக்கையாளரின் மளிகை ஆர்டர் நான்கு நாட்கள் தாமதமாகிறது.",
 }.get(CALLER_LANGUAGE, "Test call. The customer says their grocery order is four days late.")
+
+
+def fluent(pcm: bytes, longest_ms: int = 250) -> bytes:
+    """Shorten pauses inside a sentence to `longest_ms`, as a person talks (call 14:
+    180-250 ms between sentences; the robot voice pauses 500 ms or more)."""
+    frames = [pcm[i : i + FRAME * 2] for i in range(0, len(pcm), FRAME * 2)]
+    loud = [i for i, f in enumerate(frames) if rms(f) > 0.01]
+    if not loud:
+        return pcm
+    keep, quiet = [], 0
+    for i, frame in enumerate(frames):
+        inside = loud[0] < i < loud[-1]
+        quiet = quiet + 1 if rms(frame) <= 0.01 else 0
+        if inside and quiet > longest_ms // 20:
+            continue  # beyond the pause a person would make
+        keep.append(frame)
+    return b"".join(keep)
+
+
+def lead_in(pcm: bytes) -> float:
+    """Seconds of quiet before the first loud frame of a robot's sentence."""
+    for i in range(0, len(pcm), FRAME * 2):
+        if rms(pcm[i : i + FRAME * 2]) > 0.02:
+            return i / 2 / RATE
+    return 0.0
 
 
 def rms(pcm: bytes) -> float:
@@ -271,11 +303,13 @@ async def main() -> None:
             "admin_token": "robot",
             "public_url": f"http://127.0.0.1:{PORT}",
         }
+        # --clauses: the agent's replies are translated clause by clause (180 ms pauses).
+        | {"agent_phrase_pause_ms": 180 if "--clauses" in sys.argv else 0}
     )
     print(
         f"providers: caller stt={settings.caller_stt or settings.stt}, tts={settings.tts}, "
         f"stream_tts={settings.stream_tts}, detect_language={settings.detect_caller_language}, "
-        f"caller speaks {CALLER_LANGUAGE}"
+        f"caller speaks {CALLER_LANGUAGE}, agent clauses={settings.agent_phrase_pause_ms or 'off'}"
     )
 
     app = create_app(settings, twilio_client=fake_twilio)
@@ -285,6 +319,8 @@ async def main() -> None:
 
     CACHE.mkdir(exist_ok=True)
     voices = [await robot_voice(text, lang) for _, lang, text in CONVERSATION]
+    if "--fluent" in sys.argv:  # pauses as short as a person's
+        voices = [fluent(v) for v in voices]
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
     serving = asyncio.create_task(server.serve(sockets=[sock]))
     while not server.started:
@@ -309,14 +345,18 @@ async def main() -> None:
     results = []
     for (speaker, _, text), voice in zip(CONVERSATION, voices, strict=True):
         listener = phones["agent" if speaker == "caller" else "caller"]
+        first_word_at = time.perf_counter() + lead_in(voice)  # the first loud frame goes out
         said_at = await phones[speaker].say(voice)
-        heard_at = await listener.first_sound_after(said_at)
+        heard_at = await listener.first_sound_after(first_word_at)
         gap = None if heard_at is None else (heard_at - said_at) * 1000
-        results.append((speaker, text, gap))
-        print(
-            f"{speaker:>6} said: {text}\n        other side heard it after "
-            + ("NOTHING" if gap is None else f"{gap:.0f} ms")
-        )
+        from_start = None if heard_at is None else (heard_at - first_word_at) * 1000
+        results.append((speaker, text, gap, from_start))
+        if gap is None:
+            heard = "NOTHING"
+        else:
+            after = f"{gap:.0f} ms after the last" if gap >= 0 else f"{-gap:.0f} ms BEFORE the last"
+            heard = f"{from_start:.0f} ms after the first word, {after}"
+        print(f"{speaker:>6} said: {text}\n        other side heard it {heard}")
         await listener.wait_quiet(1.2)
         await asyncio.sleep(0.4)
 
@@ -331,14 +371,16 @@ async def main() -> None:
     for line in turns.lines:
         if " turn: " in line or "summary" in line:
             print("  " + line)
-    print("\nOutside measurement (speech end -> first translated sound on the other phone):")
+    print("\nOutside measurement (first translated sound on the other phone):")
     caller = {"te": "Telugu", "hi": "Hindi", "ta": "Tamil"}[CALLER_LANGUAGE]
     for direction, label in (("caller", f"{caller} -> English"), ("agent", f"English -> {caller}")):
-        gaps = [g for s, _, g in results if s == direction and g is not None]
-        if gaps:
+        done = [(g, f) for s, _, g, f in results if s == direction and g is not None]
+        if done:
+            ends, starts = [g for g, _ in done], [f for _, f in done]
             print(
-                f"  {label}: median {statistics.median(gaps):.0f} ms,"
-                f" worst {max(gaps):.0f} ms ({len(gaps)} turns)"
+                f"  {label}: after the last word median {statistics.median(ends):.0f} ms"
+                f" (worst {max(ends):.0f}); after the first word median"
+                f" {statistics.median(starts):.0f} ms (worst {max(starts):.0f}), {len(done)} turns"
             )
     print(f"\nWhat each robot heard: {CACHE / 'caller-heard.wav'} and {CACHE / 'agent-heard.wav'}")
     server.should_exit = True
