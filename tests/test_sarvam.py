@@ -224,3 +224,15 @@ async def test_keyterms_go_as_one_json_array_field_as_sarvam_requires():
     body = seen[0].content
     assert body.count(b'name="keyterms"') == 1
     assert b'name="keyterms"\r\n\r\n["QuickKart", "Bolna"]\r\n' in body
+
+
+async def test_sarvam_translate_model_is_available_as_a_translator():
+    # Call 14's English lines: sarvam-translate:v1 kept "six in the evening" and
+    # "of course" where Mayura's colloquial style mixed in English or dropped them.
+    from crossline.providers.registry import create
+
+    transport, seen = _mock(lambda r: httpx.Response(200, json={"translated_text": "సరే"}))
+    translator = create("translator", "sarvam-translate", api_key="k", transport=transport)
+    assert await translator.translate("Okay", "en", "te") == "సరే"
+    sent = json.loads(seen[0].content)
+    assert sent["model"] == "sarvam-translate:v1" and sent["mode"] == "formal"

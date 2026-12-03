@@ -35,8 +35,9 @@ services:
         value: sarvam
       - key: CROSSLINE_CALLER_STT
         value: sarvam-translate
+      # sarvam-translate:v1 (formal); "sarvam" = Mayura, colloquial (more English mixed in)
       - key: CROSSLINE_TRANSLATOR
-        value: sarvam
+        value: sarvam-translate
       - key: CROSSLINE_TTS
         value: sarvam-flash
       - key: CROSSLINE_STREAM_TTS

@@ -207,6 +207,16 @@ class SarvamTranslator(Translator):
         return body["translated_text"]
 
 
+@register("translator", "sarvam-translate")
+class SarvamTranslateModel(SarvamTranslator):
+    """Sarvam's newer translator (sarvam-translate:v1, formal style only). On call
+    14's lines it was more accurate than Mayura's colloquial style ("six in the
+    evening", "of course" kept; little English mixed in) and as fast (~0.65 s)."""
+
+    def __init__(self, model: str = "sarvam-translate:v1", mode: str = "formal", **client):
+        super().__init__(model=model, mode=mode, **client)
+
+
 @register("tts", "sarvam")
 class SarvamTextToSpeech(TextToSpeech):
     def __init__(

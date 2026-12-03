@@ -93,7 +93,7 @@ async def main() -> None:
         f"pace={settings.tts_pace}, keyterms={settings.keyterms}"
     )
     await check("warm connections", lambda: to_agent.warm())
-    await check("caller speech -> English (with keyterms)", heard_te)
+    await check("caller speech -> English", heard_te)
     await check("agent speech -> text", heard_en)
     await check("English -> caller's language", translated)
     await check(
