@@ -30,6 +30,9 @@ class Speech:
 class SpeechToText(ABC):
     name: str
 
+    async def warm(self) -> None:  # noqa: B027  (optional hook)
+        """Open a connection ahead of time, so the next real request is quicker."""
+
     @abstractmethod
     async def transcribe(self, pcm16: bytes, sample_rate: int, language: str) -> Transcript:
         """Turn one utterance of 16-bit mono audio into text."""
@@ -37,6 +40,9 @@ class SpeechToText(ABC):
 
 class Translator(ABC):
     name: str
+
+    async def warm(self) -> None:  # noqa: B027  (optional hook)
+        """Open a connection ahead of time, so the next real request is quicker."""
 
     @abstractmethod
     async def translate(
@@ -50,6 +56,9 @@ PHONE_RATE = 8000  # telephone audio: 8 kHz mu-law
 
 class TextToSpeech(ABC):
     name: str
+
+    async def warm(self) -> None:  # noqa: B027  (optional hook)
+        """Open a connection ahead of time, so the next real request is quicker."""
 
     @abstractmethod
     async def synthesize(self, text: str, language: str) -> Speech:

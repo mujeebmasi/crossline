@@ -304,3 +304,28 @@ async def test_after_close_turns_and_hints_cost_nothing():
     await interpreter.on_turn(the_turn)
     await asyncio.sleep(0.05)
     assert stt.calls == 0 and interpreter.records == []
+
+
+class WarmCounting(FakeTranslator):
+    def __init__(self) -> None:
+        super().__init__()
+        self.warmed = 0
+
+    async def warm(self) -> None:
+        self.warmed += 1
+
+
+async def test_someone_starting_to_speak_warms_the_connections_once():
+    from crossline.turn.detector import SpeechStarted
+
+    translator = WarmCounting()
+    p = ChainedPipeline(FakeSpeechToText(), translator, FakeTextToSpeech(), "te", "en")
+    interpreter = Interpreter(p, output=await new_output_leg())
+    await interpreter.on_turn(SpeechStarted(at_ms=0))
+    await interpreter.on_turn(SpeechStarted(at_ms=100))  # moments later: no second warm-up
+    await asyncio.sleep(0.05)
+    assert translator.warmed == 1
+    await interpreter.close()
+    await interpreter.on_turn(SpeechStarted(at_ms=9000))
+    await asyncio.sleep(0.05)
+    assert translator.warmed == 1  # closed: nothing

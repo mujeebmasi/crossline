@@ -3,6 +3,7 @@
 One utterance in, translated speech out, with the time each stage took.
 """
 
+import asyncio
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -54,6 +55,10 @@ class ChainedPipeline:
         self.stt_language = stt_language or source
         # The last few translations give the translator context ("he", "that order").
         self._context: deque[str] = deque(maxlen=context_turns)
+
+    async def warm(self) -> None:
+        """Warm every provider's connection at once (they may be used together)."""
+        await asyncio.gather(self.stt.warm(), self.translator.warm(), self.tts.warm())
 
     async def translate_turn(self, pcm16: bytes, sample_rate: int) -> TurnResult:
         """Understand the turn, then make the whole translated clip."""

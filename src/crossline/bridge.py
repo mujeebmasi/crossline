@@ -21,7 +21,7 @@ from crossline.messages import Messages
 from crossline.pipeline.chained import ChainedPipeline, TurnResult
 from crossline.providers.base import ProviderError, TextToSpeech
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import TurnEnded, TurnMayEnd
+from crossline.turn.detector import SpeechStarted, TurnEnded, TurnMayEnd
 
 log = logging.getLogger("crossline.bridge")
 
@@ -134,6 +134,8 @@ class Bridge:
             name=f"bridge {self.id} agent_to_caller",
             stream_voice=self.stream_voice,
         )
+        self._to_agent.warm_now()  # both directions' connections, before anyone speaks
+        self._to_caller.warm_now()
         if self.briefing:
             text = await self._briefing_for_agent(self.briefing)
             tts = self.caller_to_agent.tts
@@ -174,7 +176,7 @@ class Bridge:
         await leg.play(speech.pcm16, speech.sample_rate)
         return len(speech.pcm16) / 2 / speech.sample_rate
 
-    async def _caller_turn(self, turn: TurnEnded | TurnMayEnd) -> None:
+    async def _caller_turn(self, turn: TurnEnded | TurnMayEnd | SpeechStarted) -> None:
         if self.ended:
             return  # the call is over: nothing more is translated
         if self._to_agent:
@@ -183,7 +185,7 @@ class Bridge:
             # Translated once the agent joins; keep when it was said, for its timings.
             self._waiting.append((turn, time.perf_counter()))
 
-    async def _agent_turn(self, turn: TurnEnded | TurnMayEnd) -> None:
+    async def _agent_turn(self, turn: TurnEnded | TurnMayEnd | SpeechStarted) -> None:
         if self.ended:
             return
         if self._to_caller:

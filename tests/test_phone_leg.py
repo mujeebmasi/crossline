@@ -8,6 +8,7 @@ import json
 from phone_audio import media_messages, silence, speech, start_message
 
 from crossline.telephony.leg import PhoneLeg
+from crossline.turn.detector import TurnEnded
 
 
 class Wire:
@@ -32,7 +33,8 @@ async def test_caller_speech_becomes_one_turn_at_16khz():
     turns = []
 
     async def on_turn(turn):
-        turns.append(turn)
+        if isinstance(turn, TurnEnded):  # sentences only (speech starts come too)
+            turns.append(turn)
 
     leg = PhoneLeg(Wire().send, on_turn=on_turn)
     await leg.handle(start_message())
@@ -98,7 +100,8 @@ async def test_quiet_sound_while_we_play_is_treated_as_echo():
     turns = []
 
     async def on_turn(turn):
-        turns.append(turn)
+        if isinstance(turn, TurnEnded):  # sentences only (speech starts come too)
+            turns.append(turn)
 
     wire = Wire()
     leg = PhoneLeg(wire.send, on_turn=on_turn)
@@ -115,7 +118,8 @@ async def test_quiet_echo_right_after_playback_is_also_ignored():
     turns = []
 
     async def on_turn(turn):
-        turns.append(turn)
+        if isinstance(turn, TurnEnded):  # sentences only (speech starts come too)
+            turns.append(turn)
 
     leg = PhoneLeg(Wire().send, on_turn=on_turn)
     await leg.handle(start_message())
@@ -129,7 +133,8 @@ async def test_quiet_speech_is_heard_normally_when_we_are_not_playing():
     turns = []
 
     async def on_turn(turn):
-        turns.append(turn)
+        if isinstance(turn, TurnEnded):  # sentences only (speech starts come too)
+            turns.append(turn)
 
     leg = PhoneLeg(Wire().send, on_turn=on_turn)
     await leg.handle(start_message())
@@ -163,7 +168,8 @@ async def test_stop_flushes_unfinished_speech_and_ends_the_leg():
     turns = []
 
     async def on_turn(turn):
-        turns.append(turn)
+        if isinstance(turn, TurnEnded):  # sentences only (speech starts come too)
+            turns.append(turn)
 
     leg = PhoneLeg(Wire().send, on_turn=on_turn)
     await leg.handle(start_message())
@@ -272,3 +278,19 @@ async def test_a_whole_clip_waits_for_a_stream_on_the_same_leg_to_finish():
     first_mark = events.index("mark")
     assert events[:first_mark] == ["media"] * 3  # the whole stream, then its mark
     assert "media" in events[first_mark:]  # then the clip
+
+
+async def test_the_start_of_speech_is_passed_on_too():
+    from crossline.turn.detector import SpeechStarted
+
+    events = []
+
+    async def handler(event):
+        events.append(type(event).__name__)
+
+    async def send(_m):
+        pass
+
+    leg = PhoneLeg(send, on_turn=handler)
+    await leg._detected([SpeechStarted(at_ms=0)])
+    assert events == ["SpeechStarted"]

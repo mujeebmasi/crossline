@@ -20,6 +20,9 @@ class HedgedTranslator(Translator):
     def __init__(self, inner: Translator, after_s: float = 1.0) -> None:
         self.inner, self.after_s = inner, after_s
 
+    async def warm(self) -> None:
+        await self.inner.warm()
+
     async def translate(self, text, source, target, context=None) -> str:
         def attempt() -> asyncio.Task:
             return asyncio.create_task(self.inner.translate(text, source, target, context))

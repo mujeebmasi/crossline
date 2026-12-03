@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from crossline.pipeline.chained import ChainedPipeline, Timings, TurnResult
 from crossline.providers.base import ProviderError
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import TurnEnded, TurnMayEnd
+from crossline.turn.detector import SpeechStarted, TurnEnded, TurnMayEnd
 
 log = logging.getLogger("crossline.interpreter")
 
@@ -131,10 +131,15 @@ class Interpreter:
         self._early: list[Early] = []  # understandings started on a hint, not yet used
         self._taken = 0  # turns taken off the queue so far
         self.closed = False  # after close: audio still arriving costs nothing
+        self._warmed_at = -1e9  # perf_counter of the last warm-up
+        self._warm_tasks: set[asyncio.Task] = set()
         self._worker = asyncio.create_task(self._run())
 
     async def on_turn(
-        self, turn: TurnEnded | TurnMayEnd, detected_at: float | None = None, held: bool = False
+        self,
+        turn: TurnEnded | TurnMayEnd | SpeechStarted,
+        detected_at: float | None = None,
+        held: bool = False,
     ) -> None:
         """Queue a finished turn. `detected_at` (perf_counter) defaults to now; pass
         the original time for a turn that waited elsewhere (e.g. said on hold).
@@ -142,12 +147,25 @@ class Interpreter:
         After close, everything is ignored: no request goes to a paid provider."""
         if self.closed:
             return
+        if isinstance(turn, SpeechStarted):
+            self.warm_now()  # by the time they finish, a connection is ready
+            return
         if isinstance(turn, TurnMayEnd):
             if not held:
                 self._start_early(turn)
             return
         at = time.perf_counter() if detected_at is None else detected_at
         await self._queue.put((turn, at, held, self._take_early(turn.pcm16)))
+
+    def warm_now(self) -> None:
+        """Warm the providers' connections in the background (at most once a second)."""
+        now = time.perf_counter()
+        if self.closed or now - self._warmed_at < 1.0:
+            return
+        self._warmed_at = now
+        task = asyncio.create_task(self.pipeline.warm())
+        self._warm_tasks.add(task)
+        task.add_done_callback(self._warm_tasks.discard)
 
     def _start_early(self, hint: TurnMayEnd) -> None:
         task = asyncio.create_task(

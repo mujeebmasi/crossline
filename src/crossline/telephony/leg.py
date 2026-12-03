@@ -34,7 +34,9 @@ from crossline.turn.detector import (
 PIPELINE_RATE = 16000
 
 Send = Callable[[str], Awaitable[None]]
-TurnHandler = Callable[[TurnEnded | TurnMayEnd], Awaitable[None]]  # also gets early-start hints
+TurnHandler = Callable[
+    [TurnEnded | TurnMayEnd | SpeechStarted], Awaitable[None]
+]  # also gets early-start hints
 StartHandler = Callable[[twilio.Start], Awaitable[None]]
 
 
@@ -168,9 +170,12 @@ class PhoneLeg:
 
     async def _detected(self, events) -> None:
         for event in events:
-            if isinstance(event, SpeechStarted) and self.playing and self.interruptible:
-                await self.clear()
-                self.barge_ins += 1
+            if isinstance(event, SpeechStarted):
+                if self.playing and self.interruptible:
+                    await self.clear()
+                    self.barge_ins += 1
+                if self._on_turn:
+                    await self._on_turn(event)  # e.g. to warm connections early
             elif isinstance(event, (TurnEnded, TurnMayEnd)) and self._on_turn:
                 await self._on_turn(event)
             elif isinstance(event, NoiseIgnored):

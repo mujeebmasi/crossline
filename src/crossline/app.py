@@ -323,6 +323,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                     stream_voice=settings.stream_tts,
                 )
                 leg.set_turn_handler(state["interpreter"].on_turn)
+                state["interpreter"].warm_now()
 
         detector = turn_detector(settings)
         leg = PhoneLeg(websocket.send_text, on_start=on_start, detector=detector)

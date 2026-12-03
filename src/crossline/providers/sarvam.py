@@ -81,9 +81,24 @@ class _SarvamClient:
     ) -> None:
         key = api_key if api_key is not None else os.environ.get("SARVAM_API_KEY")
         headers = {"api-subscription-key": key} if key else {}
+        # Keep idle connections for a minute (httpx's default is 5 s): on a call each
+        # person speaks every ~10 s, so a 5 s limit meant a new TLS handshake for
+        # almost every request.
+        limits = httpx.Limits(max_keepalive_connections=10, keepalive_expiry=60.0)
         self._http = httpx.AsyncClient(
-            base_url=base_url, headers=headers, timeout=timeout_s, transport=transport
+            base_url=base_url,
+            headers=headers,
+            timeout=timeout_s,
+            transport=transport,
+            limits=limits,
         )
+
+    async def warm(self) -> None:
+        """Open (or refresh) a pooled connection with a request Sarvam doesn't bill."""
+        try:
+            await self._http.head("/", timeout=5.0)
+        except httpx.HTTPError:
+            pass  # only a head start; the real request will connect on its own
 
     async def stream_bytes(self, path: str, **kwargs) -> AsyncIterator[bytes]:
         """POST and yield the response body as it arrives (chunked audio)."""
@@ -134,6 +149,9 @@ class SarvamSpeechToText(SpeechToText):
         self.model, self.keyterms = model, keyterms or []
         self._client = _client(**client)
 
+    async def warm(self) -> None:
+        await self._client.warm()
+
     async def transcribe(self, pcm16: bytes, sample_rate: int, language: str) -> Transcript:
         data = {
             "model": self.model,
@@ -170,6 +188,9 @@ class SarvamTranslator(Translator):
         self.model, self.mode = model, mode
         self._client = _client(**client)
 
+    async def warm(self) -> None:
+        await self._client.warm()
+
     async def translate(self, text, source, target, context=None) -> str:
         # Sarvam's translate API takes one text; context is not used here.
         body = await self._client.post(
@@ -199,6 +220,9 @@ class SarvamTextToSpeech(TextToSpeech):
         self._client = _client(**client)
 
     voices: dict[str, str] = {}  # language -> speaker, used when no speaker is given
+
+    async def warm(self) -> None:
+        await self._client.warm()
 
     def _payload(self, text: str, language: str, sample_rate: int) -> dict:
         payload = {

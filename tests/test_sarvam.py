@@ -197,3 +197,19 @@ async def test_malayalam_and_odia_fall_back_to_bulbul_v3():
         sent = json.loads(request.content)
         assert sent["model"] == "bulbul:v3" and "speaker" not in sent
         assert sent["language_code"] == code
+
+
+async def test_warm_opens_a_connection_with_a_free_request_and_never_fails():
+    transport, seen = _mock(lambda r: httpx.Response(404, json={"error": "not found"}))
+    await SarvamTranslator(api_key="k", transport=transport).warm()
+    assert [(r.method, r.url.path) for r in seen] == [("HEAD", "/")]
+
+    def boom(request):
+        raise httpx.ConnectError("offline")
+
+    await SarvamTranslator(api_key="k", transport=httpx.MockTransport(boom)).warm()  # no exception
+
+
+def test_idle_connections_are_kept_for_a_minute_not_five_seconds():
+    client = sarvam_module._SarvamClient(api_key="k")
+    assert client._http._transport._pool._keepalive_expiry == 60.0
