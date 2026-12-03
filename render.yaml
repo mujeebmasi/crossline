@@ -1,0 +1,57 @@
+# Render "Blueprint": runs the Crossline server (the phone interpreter) as a web
+# service. In Render: New -> Blueprint -> pick this repo. Values marked
+# `sync: false` are secrets: Render asks for them once, in its dashboard, so they
+# never go into git. Every push to main redeploys it.
+#
+# The website (web/) is deployed separately, on Vercel.
+#
+# Free plan: the server sleeps after ~15 minutes with no requests and takes
+# 30-60 s to wake. Twilio waits only 15 s for an incoming call to be answered,
+# so open https://<service>.onrender.com/health about a minute before a call.
+# The Starter plan ($7/month) never sleeps.
+services:
+  - type: web
+    name: crossline
+    runtime: python
+    plan: free
+    region: singapore # the closest Render region to India
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    startCommand: .venv/bin/uvicorn crossline.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"
+      # Providers and languages (same as a laptop .env; see .env.example).
+      - key: CROSSLINE_STT
+        value: sarvam
+      - key: CROSSLINE_CALLER_STT
+        value: sarvam-translate
+      - key: CROSSLINE_TRANSLATOR
+        value: sarvam
+      - key: CROSSLINE_TTS
+        value: sarvam-flash
+      - key: CROSSLINE_STREAM_TTS
+        value: "true"
+      - key: CROSSLINE_SOURCE_LANGUAGE
+        value: te
+      - key: CROSSLINE_TARGET_LANGUAGE
+        value: en
+      - key: CROSSLINE_DETECT_CALLER_LANGUAGE
+        value: "true"
+      # Secrets and personal numbers: entered in Render's dashboard.
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: CROSSLINE_TWILIO_ACCOUNT_SID
+        sync: false
+      - key: CROSSLINE_TWILIO_AUTH_TOKEN
+        sync: false
+      - key: CROSSLINE_TWILIO_NUMBER # your Twilio number, e.g. +14722389244
+        sync: false
+      - key: CROSSLINE_AGENT_NUMBER # the agent: +91... or client:agent (browser console)
+        sync: false
+      - key: CROSSLINE_ADMIN_TOKEN # protects POST /bridge/start and the console
+        sync: false
+      - key: CROSSLINE_TWILIO_API_KEY_SID # only for the browser console
+        sync: false
+      - key: CROSSLINE_TWILIO_API_KEY_SECRET
+        sync: false

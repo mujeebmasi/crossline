@@ -89,6 +89,10 @@ uv run python scripts/robot_call.py --caller-language ta                        
 ```
 Real phone calls (Twilio + ngrok: one phone, two phones, or a phone and the browser agent console), and the Bolna transfer set-up: [docs/run-a-real-call.md](docs/run-a-real-call.md).
 
+## Deploy
+- **Server:** [Render](https://render.com) Blueprint (`render.yaml`): New → Blueprint → this repo, then enter the secrets it asks for. Point your Twilio number's voice webhook at `https://<service>.onrender.com/twilio/voice`. On the free plan, open `/health` a minute before a call to wake it.
+- **Website:** Vercel, root directory `web/`; every push to `main` deploys both.
+
 ## Design choices
 - **A chained pipeline, not one speech-to-speech model:** every step is visible, timed and swappable, and numbers stay exact.
 - **English as the hub:** a one-step model from any Indian language into English, and 20 directions to test instead of 110.
