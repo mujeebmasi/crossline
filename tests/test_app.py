@@ -534,3 +534,14 @@ def test_a_one_phone_test_call_hears_its_own_translation_and_is_capped():
     call = placed[0]
     assert call["To"] == ["+919811111111"] and "<Parameter" not in call["Twiml"][0]
     assert call["Record"] == ["true"] and call["TimeLimit"] == ["120"]
+
+
+def test_the_deployed_server_sends_no_keyterms():
+    # Real calls 12 and 14: on background noise Saaras answered with a keyterm
+    # ("Crossline.", "Quick." from QuickKart) and it was spoken to the other person.
+    import re
+    from pathlib import Path
+
+    blueprint = (Path(__file__).parents[1] / "render.yaml").read_text(encoding="utf-8")
+    value = re.search(r"CROSSLINE_STT_KEYTERMS\s*\n\s*value:\s*(\S*)", blueprint).group(1)
+    assert Settings(_env_file=None, stt_keyterms=value.strip('"')).keyterms == []
