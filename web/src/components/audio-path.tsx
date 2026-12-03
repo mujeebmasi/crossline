@@ -3,7 +3,7 @@
 import { useState } from 'react';
 
 // Inside Crossline: the low-level design of the audio path. The caller's
-// Telugu crosses the top row from left to right; the agent's English crosses
+// words cross the top row from left to right; the agent's English crosses
 // the bottom row from right to left. Every box is a module in the repo; pick
 // one to see what it does.
 
@@ -71,16 +71,16 @@ const NODES: Node[] = [
     ],
   },
   {
-    id: 'saaras-te', title: ['Saaras v4'], sub: ['Telugu speech', '→ English text'], x: SLOTS[2], y: ROW1, w: SLOT_W, h: ROW_H, tone: 'te',
+    id: 'saaras-te', title: ['Saaras v4'], sub: ['any Indian', 'speech → English'], x: SLOTS[2], y: ROW1, w: SLOT_W, h: ROW_H, tone: 'te',
     file: 'providers/sarvam.py (SarvamSpeechTranslate)', heading: 'Saaras v4, translate mode',
-    body: 'Telugu (or Hindi, detected automatically) speech in, English text out, in one request.',
-    facts: ['About 0.2 to 0.3 s', 'No separate translate step on this side', 'Language auto-detect handles callers who switch to Hindi'],
+    body: 'Speech in any of ten Indian languages in, English text out, in one request. It also says which language it heard.',
+    facts: ['About 0.2 to 0.4 s', 'No separate translate step on this side', 'The language it heard tells the bridge which language to reply in'],
   },
   {
     id: 'mayura-te', title: ['Translate'], sub: ['not needed:', 'already English'], x: SLOTS[3], y: ROW1, w: SLOT_W, h: ROW_H, tone: 'skip',
     file: 'pipeline/chained.py', heading: 'Translate: skipped on this side',
     body: 'The pipeline checks the language speech-to-text returned. Saaras already gave English, so the translate round trip is skipped.',
-    facts: ['This is why Telugu to English is about 0.8 s faster than English to Telugu'],
+    facts: ['This is why the caller-to-agent side is about 0.7 s faster than the other way'],
   },
   {
     id: 'bulbul-te', title: ['Bulbul v4', 'Flash'], sub: ['English voice,', 'streamed'], x: SLOTS[4], y: ROW1, w: SLOT_W, h: ROW_H, tone: 'te',
@@ -119,16 +119,16 @@ const NODES: Node[] = [
     facts: ['About 0.2 to 0.5 s'],
   },
   {
-    id: 'mayura-en', title: ['Mayura'], sub: ['English →', 'spoken Telugu'], x: SLOTS[1], y: ROW2, w: SLOT_W, h: ROW_H, tone: 'en',
+    id: 'mayura-en', title: ['Mayura'], sub: ['English →', "caller's language"], x: SLOTS[1], y: ROW2, w: SLOT_W, h: ROW_H, tone: 'en',
     file: 'providers/sarvam.py (SarvamTranslator)', heading: 'Mayura, modern-colloquial',
-    body: 'English to the Telugu people actually speak, keeping common English words like "order", the way Hyderabad callers talk.',
+    body: 'English to the language the caller actually speaks day to day, keeping common English words like "order", the way most Indian callers talk.',
     facts: ['About 0.65 to 0.75 s: the slowest step, and the next one to speed up'],
   },
   {
-    id: 'bulbul-en', title: ['Bulbul v4', 'Flash'], sub: ['Telugu voice,', 'streamed'], x: SLOTS[0], y: ROW2, w: SLOT_W, h: ROW_H, tone: 'en',
-    file: 'providers/sarvam.py', heading: 'Bulbul v4 Flash, Telugu voice',
-    body: 'A Telugu voice, streamed as phone audio to the caller.',
-    facts: ['Voice: kavitha, made for conversation'],
+    id: 'bulbul-en', title: ['Bulbul v4', 'Flash'], sub: ["caller's voice,", 'streamed'], x: SLOTS[0], y: ROW2, w: SLOT_W, h: ROW_H, tone: 'en',
+    file: 'providers/sarvam.py', heading: "Bulbul v4 Flash, in the caller's language",
+    body: "A voice for each language, streamed as phone audio to the caller.",
+    facts: ['Eight languages have their own v4 Flash voice (Telugu: kavitha)', 'Malayalam and Odia have none yet, so Bulbul v3 speaks those'],
   },
   {
     id: 'app', title: ['FastAPI app'], sub: ['webhooks and', 'websockets'], x: SLOTS[0], y: 287, w: 150, h: 100, tone: 'core',
@@ -148,7 +148,8 @@ const NODES: Node[] = [
     file: 'bridge.py, briefings.py', heading: 'Bridge: one call between two people',
     body: 'Pairs the caller’s and the agent’s lines into one translated call.',
     facts: [
-      'Until the agent answers: plays the hold message in Telugu and keeps what the caller says, to translate once the agent joins',
+      'Follows the caller’s language: starts in the language of Bolna’s summary, switches when the caller speaks at least a second of another one',
+      'Until the agent answers: plays the hold message in the caller’s language and keeps what they say, to translate once the agent joins',
       'Then reads the agent Bolna’s summary in English (the briefing, kept for 2 min)',
       'Then starts the two interpreters',
       'If one side never answers, tells the other and hangs up',
@@ -219,10 +220,10 @@ export function AudioPath() {
           </text>
 
           <text x={SLOTS[0]} y={ROW1 - 12} fontSize={12} fontWeight={600} fill="#1780fe">
-            Caller to agent: Telugu becomes English
+            Caller to agent: their language becomes English
           </text>
           <text x={SLOTS[0]} y={ROW2 - 12} fontSize={12} fontWeight={600} fill="#e8590c">
-            Agent to caller: English becomes Telugu
+            Agent to caller: English becomes their language
           </text>
 
           {/* Bridge routes each line's turns to its interpreter */}

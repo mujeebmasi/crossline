@@ -28,8 +28,8 @@ export type Call = {
   call: string;
   date: string;
   change: string;
-  teEn: number | null; // Telugu to English, median ms
-  enTe: number | null; // English to Telugu, median ms
+  teEn: number | null; // caller's language to English, median ms
+  enTe: number | null; // English to the caller's language, median ms
   outcome: string;
 };
 
@@ -44,6 +44,25 @@ export const CALLS: Call[] = [
   { call: 'Call 8', date: '1 Dec', change: 'Two-way bridge', teEn: 1127, enTe: 1946, outcome: 'Works; one person on two devices caused cross-talk' },
   { call: 'Robot 1', date: '2 Dec', change: 'Repeatable robot call with real Sarvam', teEn: 960, enTe: 1658, outcome: 'All right except 567 heard as 562 (a bad robot recording)' },
   { call: 'Robot 2', date: '2 Dec', change: 'Early start after 0.2 s of quiet', teEn: 752, enTe: 1558, outcome: '0.2 to 0.3 s faster on every turn; 567 heard right' },
+  { call: 'Robot 3', date: '3 Dec', change: 'A Hindi caller; the summary is in English', teEn: 815, enTe: 1531, outcome: 'Started in Telugu, switched to Hindi after the first sentence; every reply in Hindi' },
+  { call: 'Robot 4', date: '3 Dec', change: "A Tamil caller; Bolna's summary in Tamil", teEn: 823, enTe: 1493, outcome: 'Started in Tamil from the summary; every reply in Tamil' },
+];
+
+// The robot call with the latest speed work, used for the headline numbers.
+export const HEADLINE_CALL = 'Robot 2';
+
+// Sarvam's ten Indian languages. "tested" ones have run through a robot call.
+export const LANGUAGES = [
+  { name: 'Hindi', native: 'हिन्दी', tested: true },
+  { name: 'Telugu', native: 'తెలుగు', tested: true },
+  { name: 'Tamil', native: 'தமிழ்', tested: true },
+  { name: 'Kannada', native: 'ಕನ್ನಡ', tested: false },
+  { name: 'Malayalam', native: 'മലയാളം', tested: false },
+  { name: 'Marathi', native: 'मराठी', tested: false },
+  { name: 'Bengali', native: 'বাংলা', tested: false },
+  { name: 'Gujarati', native: 'ગુજરાતી', tested: false },
+  { name: 'Punjabi', native: 'ਪੰਜਾਬੀ', tested: false },
+  { name: 'Odia', native: 'ଓଡ଼ିଆ', tested: false },
 ];
 
 // One turn each way from robot call 2 (turns 3 and 2), in ms after the

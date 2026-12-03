@@ -5,17 +5,19 @@
 **Live translated handoff from voice AI agents to human agents.**
 
 When a voice AI agent (for example a [Bolna](https://www.bolna.ai) agent)
-transfers a Telugu or Hindi caller to a human who only speaks English,
+transfers a caller who speaks an Indian language (any of Sarvam's ten: Hindi,
+Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia)
+to a human who only speaks English,
 Crossline briefs the human from the agent's transfer summary, then translates
 both ways, live, on an ordinary phone call. No app on either side.
 
 ```
-Caller ⇄ Voice AI agent (Telugu)
+Caller ⇄ Voice AI agent (the caller's language)
    │  "I want to talk to a person"  →  transfer + summary
    ▼
 Caller ⇄ Crossline ⇄ Human agent (English)
           │  briefs the agent: "Reason: late order. Ordered 10 days ago."
-          │  Telugu speech → English speech, and back
+          │  the caller's language → English speech, and back
 ```
 
 ## Why
@@ -64,8 +66,8 @@ sent back, measured by Crossline's per-stage timing log:
 ## Architecture: who does what
 ```mermaid
 flowchart TD
-    caller["📱 Caller<br/>speaks Telugu / Hindi"]
-    bolna["🤖 Bolna AI agent<br/>talks first, in Telugu"]
+    caller["📱 Caller<br/>speaks one of 10 Indian languages"]
+    bolna["🤖 Bolna AI agent<br/>talks first, in the caller's language"]
     twilio["☎️ Twilio<br/>phone number + live call audio"]
     ngrok["🌐 ngrok<br/>public address for the laptop"]
     crossline["🧩 Crossline<br/>the interpreter in the middle"]
@@ -84,15 +86,15 @@ flowchart TD
 ```
 
 **The flow in plain words:**
-1. **The caller phones customer care** and talks to **Bolna's AI agent** in Telugu.
+1. **The caller phones customer care** and talks to **Bolna's AI agent** in their language.
 2. When they ask for a person, **Bolna sends Crossline a short summary** of the conversation (a "pre-call webhook").
 3. **Bolna transfers the call** to Crossline's **Twilio phone number**.
 4. **Twilio asks Crossline what to do.** During development, Crossline runs on a laptop, and **ngrok** gives it a public internet address Twilio can reach.
-5. **Crossline puts the caller on hold** (a Telugu "please wait" message) and asks Twilio to **phone the English-speaking agent**.
+5. **Crossline puts the caller on hold** (a "please wait" message in their language) and asks Twilio to **phone the English-speaking agent**.
 6. **Twilio streams both calls' live audio** to Crossline and plays back whatever Crossline sends.
 7. **Crossline waits for a finished sentence** (a short pause), then sends it to **Sarvam**:
    - caller → agent: speech straight to English text, in one step
-   - agent → caller: English text, then translated to Telugu
+   - agent → caller: English text, then translated into the caller's language
    **Sarvam's Bulbul turns the translation into speech**, and Crossline plays it to the other person. The agent first hears the **briefing** from step 2.
 
 **Who's who:**
@@ -111,7 +113,8 @@ flowchart TD
 - **Echo guard:** while Crossline is speaking (and 0.5 s after), quiet sound from that phone counts as its own echo and is ignored; loud speech still interrupts.
 - **Marks:** Twilio confirms when audio has actually been heard, so Crossline knows when to hang up after a message, and what to drop when someone interrupts.
 - **Every sentence is timed by stage** (wait, speech-to-text, translate, voice), with a p50/p90 summary per call. That's where the numbers in "Results" come from.
-- **Unanswered calls:** if the agent doesn't answer within 30 s or is busy, the caller hears a Telugu "no one is available" message and the call ends cleanly.
+- **Unanswered calls:** if the agent doesn't answer within 30 s or is busy, the caller hears a "no one is available" message in their language and the call ends cleanly.
+- **Following the caller's language:** a call starts in the language of Bolna's summary (Bolna writes it in the caller's language) and switches when the caller speaks at least a second of another Indian language; short words like "OK" never switch it. The language comes back with each speech-to-text reply, so following it costs no extra request. Tested on robot calls in Telugu, Hindi (switching from Telugu) and Tamil (started from a Tamil summary).
 
 ## Inside Crossline
 ```

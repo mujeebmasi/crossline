@@ -3,12 +3,12 @@ import { AudioPath } from '@/components/audio-path';
 import { CallReplay } from '@/components/call-replay';
 import { SpeedChart, TurnTimeline } from '@/components/charts';
 import { HandoffSequence } from '@/components/handoff-sequence';
-import { CALLS, NUMBERS, PROJECT, REPO_URL } from '@/lib/results';
+import { CALLS, HEADLINE_CALL, LANGUAGES, NUMBERS, PROJECT, REPO_URL } from '@/lib/results';
 
 // The home page: what Crossline does, how fast, and how it is built, down to
 // the modules and messages. Every number comes from src/lib/results.ts.
 
-const latest = CALLS[CALLS.length - 1];
+const latest = CALLS.find((c) => c.call === HEADLINE_CALL)!;
 const firstTeEn = CALLS.find((c) => c.teEn !== null)!;
 const firstEnTe = CALLS.find((c) => c.enTe !== null)!;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
@@ -16,23 +16,23 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
 const DIRECTIONS = [
   {
     title: 'Caller to agent',
-    note: 'Telugu (or Hindi) speech becomes English speech.',
+    note: "The caller's language becomes English speech.",
     tone: 'border-te',
     stats: [
       { value: seconds(latest.teEn!), label: 'Translated voice starts', detail: 'after the caller stops, median' },
       { value: seconds(firstTeEn.teEn!), label: 'In the first real call', detail: '30 Nov, before the speed work' },
-      { value: '2 steps', label: 'Per sentence', detail: 'Saaras goes straight from Telugu speech to English text, then the voice' },
+      { value: '2 steps', label: 'Per sentence', detail: 'Saaras goes straight from Indian-language speech to English text, then the voice' },
       { value: `${NUMBERS.length} of ${NUMBERS.length}`, label: 'Spoken numbers heard right', detail: 'order and phone numbers, rupees, times' },
     ],
   },
   {
     title: 'Agent to caller',
-    note: 'English speech becomes everyday Telugu speech.',
+    note: "English speech becomes the caller's everyday language.",
     tone: 'border-en',
     stats: [
       { value: seconds(latest.enTe!), label: 'Translated voice starts', detail: 'after the agent stops, median' },
       { value: seconds(firstEnTe.enTe!), label: 'In the first two-way call', detail: '1 Dec, before the early start' },
-      { value: '3 steps', label: 'Per sentence', detail: 'speech to text, English to Telugu, then the voice' },
+      { value: '3 steps', label: 'Per sentence', detail: "speech to text, English to the caller's language, then the voice" },
       { value: '~0.7 s', label: 'The translate step', detail: 'the slowest part, and the next to speed up' },
     ],
   },
@@ -42,7 +42,7 @@ const STEPS = [
   {
     icon: PhoneForwarded,
     title: 'Bolna hands over',
-    text: "Bolna's AI agent talks to the caller in Telugu. When the caller asks for a person, it sends Crossline a summary of the call and transfers it.",
+    text: "Bolna's AI agent talks to the caller in their language. When the caller asks for a person, it sends Crossline a summary of the call and transfers it.",
   },
   {
     icon: Languages,
@@ -52,7 +52,7 @@ const STEPS = [
   {
     icon: Headphones,
     title: 'Each hears their own language',
-    text: 'Every sentence is translated when the speaker pauses, and spoken on the other line in a natural voice.',
+    text: "Every sentence is translated when the speaker pauses and spoken on the other line. Crossline follows the caller's language, even if they switch mid-call.",
   },
 ];
 
@@ -62,7 +62,7 @@ const CONTRACTS = [
     file: 'providers/base.py',
     note: 'Speech-to-text, translation and voice are three small interfaces, picked by name in settings. Tests use fakes.',
     code: `SpeechToText.transcribe(pcm16, sample_rate, language)
-  -> Transcript(text, language)
+  -> Transcript(text, language, detected)
 
 Translator.translate(text, source, target, context)
   -> str
@@ -151,7 +151,7 @@ export default function HomePage() {
         <section className="-mt-6 grid items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div>
             <h1 className="font-display text-5xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">
-              The caller speaks Telugu. The agent hears English.
+              The caller speaks their language. The agent hears English.
             </h1>
             <p className="mt-6 max-w-md text-lg leading-relaxed text-neutral-600">
               When a Bolna AI voice agent hands a call to a person, Crossline joins the phone line and translates both
@@ -172,7 +172,7 @@ export default function HomePage() {
                 Read the code
               </a>
             </div>
-            <p className="mt-6 text-sm text-neutral-600">Telugu, Hindi and English, on Sarvam AI speech models and Twilio phone lines.</p>
+            <p className="mt-6 text-sm text-neutral-600">Ten Indian languages and English, on Sarvam AI speech models and Twilio phone lines.</p>
           </div>
           <CallReplay />
         </section>
@@ -203,6 +203,26 @@ export default function HomePage() {
             Latest times are from robot call 2: two simulated phones with the real Sarvam models. Real phone calls add
             about 0.1 to 0.3 s of network time. A Bolna transfer reached Crossline {PROJECT.handoffSeconds} s after
             Bolna sent its summary (call 6).
+          </p>
+        </section>
+
+        <section className="flex flex-col gap-6">
+          <SectionHead
+            title="Ten Indian languages, one English agent"
+            text="Crossline starts in the language of Bolna's summary, which Bolna writes in the caller's language, and switches if the caller starts speaking another. Short words like “OK” never switch it. The agent always hears English."
+          />
+          <ul className="flex flex-wrap gap-2">
+            {LANGUAGES.map((l) => (
+              <li key={l.name} className="flex items-baseline gap-2 rounded-full border border-neutral-200 px-4 py-2">
+                <span className="font-semibold">{l.native}</span>
+                <span className="text-sm text-neutral-600">{l.name}</span>
+                {l.tested && <span className="text-xs font-medium text-good">tested</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="max-w-2xl text-xs text-neutral-600">
+            &ldquo;Tested&rdquo; languages have run through a full robot call with the real Sarvam models. The others use the
+            same models and their own voices, but have not been on a call yet.
           </p>
         </section>
 
@@ -245,7 +265,7 @@ export default function HomePage() {
           <div className="flex flex-col gap-5">
             <SubHead
               title="Inside Crossline: the audio path"
-              text="Each person's call arrives as its own media stream. The caller's Telugu crosses the top row from left to right; the agent's English crosses the bottom row from right to left."
+              text="Each person's call arrives as its own media stream. The caller's words cross the top row from left to right; the agent's English crosses the bottom row from right to left."
             />
             <AudioPath />
           </div>
@@ -290,10 +310,10 @@ export default function HomePage() {
           <SectionHead title="Faster, call by call" text="The median for every test call that connected, oldest first. Each row names what changed before that call." />
           <div className="flex flex-wrap gap-5 text-xs text-neutral-600">
             <span className="inline-flex items-center gap-2">
-              <span className="size-2.5 rounded-full bg-te" /> Telugu to English
+              <span className="size-2.5 rounded-full bg-te" /> Caller to agent
             </span>
             <span className="inline-flex items-center gap-2">
-              <span className="size-2.5 rounded-full bg-en" /> English to Telugu
+              <span className="size-2.5 rounded-full bg-en" /> Agent to caller
             </span>
           </div>
           <SpeedChart />
@@ -348,8 +368,8 @@ export default function HomePage() {
                   <th className="py-2 pr-4 font-medium">Call</th>
                   <th className="py-2 pr-4 font-medium">Date</th>
                   <th className="py-2 pr-4 font-medium">What changed</th>
-                  <th className="py-2 pr-4 text-right font-medium">Telugu to English</th>
-                  <th className="py-2 pr-4 text-right font-medium">English to Telugu</th>
+                  <th className="py-2 pr-4 text-right font-medium">Caller to agent</th>
+                  <th className="py-2 pr-4 text-right font-medium">Agent to caller</th>
                   <th className="py-2 font-medium">What happened</th>
                 </tr>
               </thead>

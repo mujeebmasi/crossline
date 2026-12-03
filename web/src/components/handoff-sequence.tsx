@@ -2,7 +2,7 @@
 // from the caller asking for a person to the two of them talking.
 
 const LANES = [
-  { id: 'caller', label: 'Caller', sub: 'phone, Telugu', x: 90 },
+  { id: 'caller', label: 'Caller', sub: 'phone, their language', x: 90 },
   { id: 'bolna', label: 'Bolna AI agent', sub: 'voice agent', x: 285, logo: '/logos/bolna.svg' },
   { id: 'twilio', label: 'Twilio', sub: 'phone network', x: 500, logo: '/logos/twilio.svg' },
   { id: 'crossline', label: 'Crossline', sub: 'this server', x: 720 },
@@ -19,7 +19,7 @@ const MESSAGES: Message[] = [
   { from: 'bolna', to: 'twilio', text: "Transfers the call to Crossline's number" },
   { from: 'twilio', to: 'crossline', text: 'POST /twilio/voice' },
   { from: 'crossline', to: 'twilio', text: 'TwiML: open a media stream (role: caller)', dashed: true },
-  { from: 'crossline', to: 'caller', text: '"Please wait" in Telugu, over the stream' },
+  { from: 'crossline', to: 'caller', text: '"Please wait" in their language, over the stream' },
   { from: 'crossline', to: 'twilio', text: 'REST: call the agent (rings up to 30 s)' },
   { from: 'twilio', to: 'agent', text: 'Rings their phone or browser' },
   { from: 'agent', to: 'crossline', text: 'Answers: second media stream (role: agent)' },
@@ -125,13 +125,13 @@ export function HandoffSequence() {
           <line x1={x('agent') - 6} x2={x('crossline') + 8} y1={lastY + 8} y2={lastY + 8} stroke="var(--color-en)" strokeWidth={2} markerEnd="url(#seq-arrow-en)" />
           <line x1={x('crossline') - 6} x2={x('caller') + 8} y1={lastY + 8} y2={lastY + 8} stroke="var(--color-en)" strokeWidth={2} markerEnd="url(#seq-arrow-en)" />
           <text x={(x('caller') + x('crossline')) / 2} y={lastY - 12} textAnchor="middle" fontSize={11} fill="var(--color-te)">
-            Telugu in
+            Their language in
           </text>
           <text x={(x('crossline') + x('agent')) / 2} y={lastY - 12} textAnchor="middle" fontSize={11} fill="var(--color-te)">
             English out
           </text>
           <text x={(x('caller') + x('crossline')) / 2} y={lastY + 22} textAnchor="middle" fontSize={11} fill="var(--color-en)">
-            Telugu out
+            Their language out
           </text>
           <text x={(x('crossline') + x('agent')) / 2} y={lastY + 22} textAnchor="middle" fontSize={11} fill="var(--color-en)">
             English in
