@@ -405,3 +405,16 @@ async def test_a_short_word_in_another_language_does_not_switch():
 async def test_without_a_language_the_bridge_keeps_its_pipelines_language():
     bridge, _, _ = make_bridge()
     assert bridge.language.current == "te" and not bridge.language.follow
+
+
+async def test_after_a_hang_up_the_other_line_is_not_translated():
+    bridge, _, to_caller_tts = make_bridge()
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    await bridge.leg_ended("caller")
+    said_before = list(to_caller_tts.said)
+    await talk(agent)  # the agent's line is still sending audio
+    await asyncio.sleep(0.05)
+    assert to_caller_tts.said == said_before

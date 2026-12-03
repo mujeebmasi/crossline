@@ -291,3 +291,16 @@ async def test_hints_for_turns_said_on_hold_are_ignored():
     await asyncio.sleep(0.01)
     assert stt.calls == 0
     await interpreter.close()
+
+
+async def test_after_close_turns_and_hints_cost_nothing():
+    # Call 10: the agent's line stayed open after the caller hung up, and its
+    # sounds kept going to speech-to-text. A closed interpreter ignores them.
+    stt = CountingSpeechToText(delay_s=0.0)
+    interpreter = Interpreter(slow_pipeline(stt), output=await new_output_leg())
+    await interpreter.close()
+    the_turn = turn()
+    await interpreter.on_turn(hint(the_turn.pcm16))
+    await interpreter.on_turn(the_turn)
+    await asyncio.sleep(0.05)
+    assert stt.calls == 0 and interpreter.records == []

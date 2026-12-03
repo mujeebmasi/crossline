@@ -64,11 +64,15 @@ class TwilioClient:
         await self._post(f"/Calls/{call_sid}.json", {"Status": "completed"})
 
     async def end_call(self, call_sid: str) -> None:
-        """End a call whether it is still ringing (cancel) or already answered (hang up)."""
-        try:
-            await self._post(f"/Calls/{call_sid}.json", {"Status": "canceled"})
-        except TwilioError:  # Twilio only cancels queued or ringing calls
-            await self.hang_up(call_sid)
+        """End a call whatever its state: "completed" hangs up an answered call and
+        "canceled" stops a ringing one. Both are sent, because Twilio can answer
+        "canceled" with 200 for an answered call and leave it open (seen on a real
+        call). Refusals are fine: the call is already over."""
+        for status in ("completed", "canceled"):
+            try:
+                await self._post(f"/Calls/{call_sid}.json", {"Status": status})
+            except TwilioError:
+                pass
 
     async def aclose(self) -> None:
         await self._http.aclose()

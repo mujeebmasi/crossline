@@ -130,6 +130,7 @@ class Interpreter:
         self._queue: asyncio.Queue[tuple[TurnEnded, float, bool, Early | None]] = asyncio.Queue()
         self._early: list[Early] = []  # understandings started on a hint, not yet used
         self._taken = 0  # turns taken off the queue so far
+        self.closed = False  # after close: audio still arriving costs nothing
         self._worker = asyncio.create_task(self._run())
 
     async def on_turn(
@@ -137,7 +138,10 @@ class Interpreter:
     ) -> None:
         """Queue a finished turn. `detected_at` (perf_counter) defaults to now; pass
         the original time for a turn that waited elsewhere (e.g. said on hold).
-        A TurnMayEnd hint starts understanding early (not for turns said on hold)."""
+        A TurnMayEnd hint starts understanding early (not for turns said on hold).
+        After close, everything is ignored: no request goes to a paid provider."""
+        if self.closed:
+            return
         if isinstance(turn, TurnMayEnd):
             if not held:
                 self._start_early(turn)
@@ -286,6 +290,7 @@ class Interpreter:
         await self._queue.join()
 
     async def close(self) -> None:
+        self.closed = True
         self._worker.cancel()
         self._take_early(b"")  # cancel early starts nobody will use
         summary = summarize(self.records, failed=len(self.errors))

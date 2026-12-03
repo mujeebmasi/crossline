@@ -53,24 +53,27 @@ async def test_hang_up_sets_status_completed():
     assert parse_qs(seen[0].content.decode()) == {"Status": ["completed"]}
 
 
-async def test_end_call_cancels_a_ringing_call():
+async def test_end_call_hangs_up_then_cancels_so_any_state_ends():
+    # On call 10 Twilio answered "canceled" with 200 for an answered call and
+    # left it open: "canceled" only stops ringing calls. So both are sent.
     transport, seen = mock(200)
     await TwilioClient("AC1", "t", transport=transport).end_call("CA9")
-    assert [parse_qs(r.content.decode()) for r in seen] == [{"Status": ["canceled"]}]
+    assert [parse_qs(r.content.decode()) for r in seen] == [
+        {"Status": ["completed"]},
+        {"Status": ["canceled"]},
+    ]
 
 
-async def test_end_call_hangs_up_an_answered_call_when_cancel_is_refused():
+async def test_end_call_shrugs_off_twilio_refusing_one_of_them():
     seen = []
 
     def handler(request):
         seen.append(parse_qs(request.content.decode()))
-        if seen[-1] == {"Status": ["canceled"]}:
-            return httpx.Response(400, json={"message": "Call is not ringing"})
-        return httpx.Response(200, json={"sid": "CA9"})
+        return httpx.Response(400, json={"message": "Call is not in a state to be updated"})
 
     client = TwilioClient("AC1", "t", transport=httpx.MockTransport(handler))
-    await client.end_call("CA9")
-    assert seen == [{"Status": ["canceled"]}, {"Status": ["completed"]}]
+    await client.end_call("CA9")  # no exception
+    assert seen == [{"Status": ["completed"]}, {"Status": ["canceled"]}]
 
 
 async def test_errors_carry_twilios_message():

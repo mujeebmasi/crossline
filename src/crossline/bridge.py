@@ -175,6 +175,8 @@ class Bridge:
         return len(speech.pcm16) / 2 / speech.sample_rate
 
     async def _caller_turn(self, turn: TurnEnded | TurnMayEnd) -> None:
+        if self.ended:
+            return  # the call is over: nothing more is translated
         if self._to_agent:
             await self._to_agent.on_turn(turn)
         elif isinstance(turn, TurnEnded):  # an early-start hint is no use on hold
@@ -182,6 +184,8 @@ class Bridge:
             self._waiting.append((turn, time.perf_counter()))
 
     async def _agent_turn(self, turn: TurnEnded | TurnMayEnd) -> None:
+        if self.ended:
+            return
         if self._to_caller:
             await self._to_caller.on_turn(turn)
 
