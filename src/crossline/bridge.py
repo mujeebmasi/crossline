@@ -52,8 +52,10 @@ class Bridge:
         play_wait_s: float = 10.0,
         stream_voice: bool = False,  # translations play piece by piece as they're made
         language: CallLanguage | None = None,  # the caller's language; fixed if not given
+        clause_guard: bool = False,  # the agent's leg is cut into clauses: translate whole ones
     ) -> None:
         self.id = bridge_id
+        self.clause_guard = clause_guard
         self.stream_voice = stream_voice
         self.caller_to_agent, self.agent_to_caller = caller_to_agent, agent_to_caller
         self.briefing, self._hang_up = briefing, hang_up
@@ -133,6 +135,7 @@ class Bridge:
             output=self.caller,
             name=f"bridge {self.id} agent_to_caller",
             stream_voice=self.stream_voice,
+            clause_guard=self.clause_guard,
         )
         self._to_agent.warm_now()  # both directions' connections, before anyone speaks
         self._to_caller.warm_now()

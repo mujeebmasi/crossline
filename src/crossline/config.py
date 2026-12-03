@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     # How long the line must be quiet before a sentence counts as finished (ms).
     # Shorter answers sooner but may cut people off mid-sentence.
     end_of_turn_ms: int = 500
+    # The agent's replies, clause by clause: once the agent has spoken for
+    # agent_phrase_min_ms, a pause this long (ms) ends a piece, which is translated
+    # while they carry on; half a clause is held for the next piece. 0 = off (whole
+    # turns). 180 ms split call 14's replies only at sentence ends; 140 ms cut one
+    # mid-clause ("this is Mujib from." | "Cart support.").
+    agent_phrase_pause_ms: int = 0
+    agent_phrase_min_ms: int = 1000
     # Ask Twilio to record the calls Crossline places, one channel per direction
     # (what the person said / what they heard): for measuring delays. Costs a little.
     record_calls: bool = False

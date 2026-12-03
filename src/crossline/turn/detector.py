@@ -6,6 +6,8 @@ Feed 16-bit mono PCM in chunks of any size; get events back:
   talking: the moment to stop our own audio (barge-in). A bump never gets here.
 - TurnEnded: the caller finished; carries the turn's audio, ready for speech-to-text.
 - NoiseIgnored: a sound too short to be speech (a click, a breath, a bump).
+- TurnDone (only with phrases): after a phrase, the speaker stayed quiet for the
+  full `pause_ms`: their reply is over.
 - TurnMayEnd (only with `early_ms`): the speaker has been quiet a little while.
   If the quiet lasts, the turn ends with exactly this audio, so translation can
   start now instead of after the whole pause ("early start").
@@ -15,6 +17,9 @@ Rules (from meet-translate's real calls):
 - sounds shorter than `min_speech_ms` are ignored, so noise never becomes a
   made-up sentence;
 - very long speech is cut at `max_turn_ms`, so a monologue is translated in pieces;
+- phrases (with `phrase_pause_ms`): once someone has spoken for `phrase_min_ms`, a
+  short pause (a clause boundary) already ends the piece, with reason "phrase", so
+  it's translated while they carry on; a short word right after it is kept;
 - `pre_roll_ms` of audio before speech is kept, so the first syllable isn't clipped;
 - trailing silence is trimmed to `tail_ms` (speech-to-text is billed by length).
 
@@ -45,8 +50,9 @@ class TurnEnded:
     sample_rate: int
     speech_ms: float  # from first to last loud frame
     ended_at_ms: float  # when the end was decided
-    reason: str  # "pause", "max_length" or "flush"
-    endpoint_ms: float = 0.0  # waited after the last loud audio before ending ("pause" only)
+    reason: str  # "pause", "phrase", "max_length" or "flush"
+    endpoint_ms: float = 0.0  # waited after the last loud audio before ending ("pause"/"phrase")
+    started_at_ms: float = 0.0  # when its speech began
 
 
 @dataclass(frozen=True)
@@ -57,12 +63,17 @@ class TurnMayEnd:
 
 
 @dataclass(frozen=True)
+class TurnDone:
+    at_ms: float
+
+
+@dataclass(frozen=True)
 class NoiseIgnored:
     duration_ms: float
     at_ms: float
 
 
-Event = SpeechStarted | SpeechConfirmed | TurnEnded | TurnMayEnd | NoiseIgnored
+Event = SpeechStarted | SpeechConfirmed | TurnEnded | TurnMayEnd | TurnDone | NoiseIgnored
 
 
 class TurnDetector:
@@ -78,7 +89,15 @@ class TurnDetector:
         vad: VoiceActivityDetector | None = None,
         early_ms: float | None = None,  # hint (TurnMayEnd) after this much quiet
         confirm_ms: float = 300,  # loud audio before a sound counts as speech
+        phrase_pause_ms: float | None = None,  # a pause this long ends a phrase...
+        phrase_min_ms: float = 1000,  # ...once there's been this much speech
+        follow_on_min_ms: float = 150,  # speech right after a phrase: shorter is noise
     ) -> None:
+        self.phrase_pause_ms, self.phrase_min_ms = phrase_pause_ms, phrase_min_ms
+        self.follow_on_min_ms = follow_on_min_ms
+        self._after_phrase = False  # a phrase ended and the full pause hasn't passed
+        self._turn_min_ms = min_speech_ms  # shorter than this, the current sound is noise
+        self._follow_on = False  # the current sound began right after a phrase
         self.confirm_ms = confirm_ms
         self._loud_ms = 0.0  # loud audio in the current turn
         self._confirmed = False
@@ -128,7 +147,15 @@ class TurnDetector:
         if not self._speaking:
             if not loud:
                 self._pre_roll.append(frame)
+                if self._after_phrase and self._now_ms - self._last_loud_end_ms >= self.pause_ms:
+                    self._after_phrase = False
+                    return [TurnDone(at_ms=self._now_ms)]
                 return []
+            # Speech right after a phrase carries the same reply on: a short word
+            # there ("five") is speech, not a click.
+            self._follow_on = self._after_phrase
+            self._turn_min_ms = self.follow_on_min_ms if self._follow_on else self.min_speech_ms
+            self._after_phrase = False
             self._speaking = True
             self._start_ms = frame_start
             self._turn = list(self._pre_roll)
@@ -153,6 +180,13 @@ class TurnDetector:
         quiet_ms = self._now_ms - self._last_loud_end_ms
         if quiet_ms >= self.pause_ms:
             return [self._finish("pause")]
+        if (
+            self.phrase_pause_ms is not None
+            and quiet_ms >= self.phrase_pause_ms
+            and self._last_loud_end_ms - self._start_ms >= self.phrase_min_ms
+        ):
+            self._after_phrase = True
+            return [self._finish("phrase")]
         if self._now_ms - self._start_ms >= self.max_turn_ms:
             return [self._finish("max_length")]
         if (
@@ -174,7 +208,9 @@ class TurnDetector:
         speech_ms = self._last_loud_end_ms - self._start_ms
         keep = self._kept()
         self._turn = []
-        if speech_ms < self.min_speech_ms:
+        if speech_ms < self._turn_min_ms:
+            if self._follow_on:
+                self._after_phrase = True  # a click after a phrase: the reply can still end
             return NoiseIgnored(duration_ms=speech_ms, at_ms=self._start_ms)
         return TurnEnded(
             pcm16=b"".join(keep),
@@ -182,5 +218,8 @@ class TurnDetector:
             speech_ms=speech_ms,
             ended_at_ms=self._now_ms,
             reason=reason,
-            endpoint_ms=self._now_ms - self._last_loud_end_ms if reason == "pause" else 0.0,
+            endpoint_ms=self._now_ms - self._last_loud_end_ms
+            if reason in ("pause", "phrase")
+            else 0.0,
+            started_at_ms=self._start_ms,
         )

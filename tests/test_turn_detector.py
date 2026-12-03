@@ -183,3 +183,64 @@ def test_a_short_bump_starts_speech_but_is_never_confirmed():
 def test_real_speech_is_confirmed_once_after_300_ms_of_it():
     [event] = confirmed(run(silence(500) + speech(1500) + silence(1000)))
     assert event.at_ms == pytest.approx(500 + 340, abs=60)  # 300 ms loud, plus a syllable gap
+
+
+# Phrases (the agent's leg): a long reply is cut at its clause pauses, so the first
+# clause is translated while the agent is still talking (senior review, call 14).
+PHRASES = dict(phrase_pause_ms=250, phrase_min_ms=1000)
+
+
+def done(events) -> list:
+    from crossline.turn.detector import TurnDone
+
+    return [e for e in events if isinstance(e, TurnDone)]
+
+
+def test_a_clause_pause_after_a_second_of_speech_cuts_a_phrase():
+    audio = silence(300) + speech(1500) + silence(300) + speech(1200) + silence(700)
+    first, second = turns(run(audio, **PHRASES))
+    assert first.reason == "phrase" and first.speech_ms == pytest.approx(1500, abs=60)
+    assert first.endpoint_ms == pytest.approx(250, abs=20)
+    assert second.reason == "phrase"  # 1.2 s, then quiet: cut at 250 ms too
+    assert len(done(run(audio, **PHRASES))) == 1  # and the reply is over once, at 500 ms
+
+
+def test_the_reply_is_over_after_the_full_pause_with_no_more_speech():
+    events = run(silence(300) + speech(1500) + silence(700), **PHRASES)
+    [phrase] = turns(events)
+    [over] = done(events)
+    assert over.at_ms == pytest.approx(300 + 1500 + 500, abs=30)
+    assert events.index(phrase) < events.index(over)
+
+
+def test_under_a_second_of_speech_is_never_cut_at_a_short_pause():
+    audio = silence(300) + speech(700) + silence(300) + speech(700) + silence(700)
+    [turn] = turns(run(audio, **PHRASES))  # not cut after the first 0.7 s
+    assert turn.speech_ms == pytest.approx(1700, abs=60)
+    short = run(silence(300) + speech(700) + silence(700), **PHRASES)
+    [alone] = turns(short)  # a short reply waits for the full pause, like any turn
+    assert alone.reason == "pause" and done(short) == []
+
+
+def test_a_short_word_right_after_a_phrase_is_kept_not_ignored_as_noise():
+    # "...my order number is" (pause) "five" — a follow-on word must not be lost.
+    audio = silence(300) + speech(1500) + silence(300) + speech(260) + silence(700)
+    found = turns(run(audio, **PHRASES))
+    assert len(found) == 2 and found[1].speech_ms == pytest.approx(260, abs=40)
+
+
+def test_a_phrase_reports_when_its_speech_started():
+    [turn] = turns(run(silence(300) + speech(1500) + silence(700), **PHRASES))
+    assert turn.started_at_ms == pytest.approx(300, abs=20)
+
+
+def test_phrases_are_off_unless_asked_for():
+    audio = silence(300) + speech(1500) + silence(300) + speech(1200) + silence(700)
+    events = run(audio)
+    assert [t.reason for t in turns(events)] == ["pause"] and done(events) == []
+
+
+def test_a_click_right_after_a_phrase_still_lets_the_reply_end():
+    audio = silence(300) + speech(1500) + silence(300) + speech(60) + silence(800)
+    events = run(audio, **PHRASES)
+    assert [t.reason for t in turns(events)] == ["phrase"] and len(done(events)) == 1

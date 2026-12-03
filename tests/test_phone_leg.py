@@ -333,3 +333,25 @@ async def test_the_leg_knows_when_its_person_is_in_the_middle_of_a_sentence():
     assert leg.listener_talking
     await feed(leg, silence(700))  # their turn ended
     assert not leg.listener_talking
+
+
+async def test_the_end_of_a_reply_is_passed_on_too():
+    from crossline.turn.detector import TurnDone
+
+    events = []
+
+    async def handler(event):
+        events.append(type(event).__name__)
+
+    leg = PhoneLeg(Wire().send, on_turn=handler)
+    await leg._detected([TurnDone(at_ms=0)])
+    assert events == ["TurnDone"]
+
+
+async def test_a_leg_can_switch_turn_detector_before_audio_arrives():
+    from crossline.turn.detector import TurnDetector
+
+    leg = PhoneLeg(Wire().send)
+    clauses = TurnDetector(sample_rate=16000, phrase_pause_ms=180)
+    leg.use_detector(clauses)
+    assert leg._detector is clauses

@@ -93,12 +93,16 @@ def build_pipeline(
     )
 
 
-def turn_detector(settings: Settings) -> TurnDetector:
-    """A phone line's turn detector, from settings."""
+def turn_detector(settings: Settings, role: str | None = None) -> TurnDetector:
+    """A phone line's turn detector, from settings. Only the agent's leg is cut into
+    clauses: English splits cleanly, and the agent talks longest (senior review)."""
+    phrases = role == "agent" and settings.agent_phrase_pause_ms > 0
     return TurnDetector(
         sample_rate=PIPELINE_RATE,
         pause_ms=settings.end_of_turn_ms,
         early_ms=settings.early_start_ms or None,
+        phrase_pause_ms=settings.agent_phrase_pause_ms if phrases else None,
+        phrase_min_ms=settings.agent_phrase_min_ms,
     )
 
 
@@ -191,6 +195,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             language=language,
             caller_unreachable_message=settings.caller_unreachable_message,
             stream_voice=settings.stream_tts,
+            clause_guard=settings.agent_phrase_pause_ms > 0,
         )
         app.state.bridges[bridge_id] = bridge
         return bridge
@@ -332,6 +337,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             bridge = app.state.bridges.get(start.custom_parameters.get("bridge"))
             if bridge is not None:
                 state["bridge"], state["role"] = bridge, start.custom_parameters.get("role")
+                leg.use_detector(turn_detector(settings, role=state["role"]))
                 await bridge.attach(state["role"], leg)
             else:
                 # Same path as a real caller, so demo numbers match the bridge.

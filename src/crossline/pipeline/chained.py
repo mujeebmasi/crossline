@@ -8,7 +8,7 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-from crossline.providers.base import Speech, SpeechToText, TextToSpeech, Translator
+from crossline.providers.base import Speech, SpeechToText, TextToSpeech, Transcript, Translator
 
 
 @dataclass(frozen=True)
@@ -80,22 +80,37 @@ class ChainedPipeline:
         voice, for example by streaming it. `remember=False` keeps the translation out
         of the context (an early start that may be thrown away); call `remember` if
         it's used."""
+        transcript, stt_ms = await self.transcribe(pcm16, sample_rate)
+        return await self.finish(
+            transcript.text, transcript.language, stt_ms, transcript.detected, remember
+        )
+
+    async def transcribe(self, pcm16: bytes, sample_rate: int) -> tuple[Transcript, float]:
+        """Speech-to-text alone, and how long it took (ms)."""
         start = time.perf_counter()
         transcript = await self.stt.transcribe(pcm16, sample_rate, self.stt_language)
-        stt_ms = _ms_since(start)
+        return transcript, _ms_since(start)
 
-        text = transcript.text.strip()
+    async def finish(
+        self,
+        text: str,
+        heard: str | None,
+        stt_ms: float = 0.0,
+        detected: str | None = None,
+        remember: bool = True,
+    ) -> TurnResult:
+        """Translate text that speech-to-text heard (in language `heard`)."""
+        text = text.strip()
         if not text:
             # Breathing or background noise: translating it would invent a sentence.
-            return TurnResult("", "", None, Timings(stt_ms, 0.0, 0.0), transcript.detected)
+            return TurnResult("", "", None, Timings(stt_ms, 0.0, 0.0), detected)
 
-        if transcript.language == self.target:
+        if heard == self.target:
             # The speech-to-text step already produced the target language
             # (for example Saaras translate mode), so skip a whole round trip.
             translated, translate_ms = text, 0.0
         else:
             start = time.perf_counter()
-            heard = transcript.language
             source = heard if heard and heard != "auto" else self.source  # what was said
             translated = await self.translator.translate(
                 text, source, self.target, context=list(self._context)
@@ -104,9 +119,7 @@ class ChainedPipeline:
 
         if remember:
             self.remember(translated)
-        return TurnResult(
-            text, translated, None, Timings(stt_ms, translate_ms, 0.0), transcript.detected
-        )
+        return TurnResult(text, translated, None, Timings(stt_ms, translate_ms, 0.0), detected)
 
     def remember(self, translated: str) -> None:
         """Add a used translation to the context for the next turns."""

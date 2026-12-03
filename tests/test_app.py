@@ -545,3 +545,24 @@ def test_the_deployed_server_sends_no_keyterms():
     blueprint = (Path(__file__).parents[1] / "render.yaml").read_text(encoding="utf-8")
     value = re.search(r"CROSSLINE_STT_KEYTERMS\s*\n\s*value:\s*(\S*)", blueprint).group(1)
     assert Settings(_env_file=None, stt_keyterms=value.strip('"')).keyterms == []
+
+
+def test_the_agents_leg_can_be_cut_into_clauses_and_the_callers_never_is():
+    from crossline.app import turn_detector
+
+    on = Settings(_env_file=None, agent_phrase_pause_ms=180)
+    assert turn_detector(on, role="agent").phrase_pause_ms == 180
+    assert turn_detector(on, role="caller").phrase_pause_ms is None
+    assert turn_detector(on).phrase_pause_ms is None  # the one-phone demo: a caller
+    assert turn_detector(Settings(_env_file=None), role="agent").phrase_pause_ms is None
+
+
+def test_the_bridge_guards_clauses_on_the_agents_replies_when_phrases_are_on():
+    client, app, _ = bridge_client(agent_phrase_pause_ms=180)
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge,) = app.state.bridges.values()
+    assert bridge.clause_guard is True
+    client, app, _ = bridge_client()
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge,) = app.state.bridges.values()
+    assert bridge.clause_guard is False

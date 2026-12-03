@@ -48,6 +48,13 @@ services:
         value: en
       - key: CROSSLINE_DETECT_CALLER_LANGUAGE
         value: "true"
+      # The agent's replies clause by clause: a 180 ms pause after 0.6 s of speech
+      # ends a piece, translated while the agent carries on (half clauses are held).
+      # On call 14's audio it split only at clause ends; 140 ms cut one mid-clause.
+      - key: CROSSLINE_AGENT_PHRASE_PAUSE_MS
+        value: "180"
+      - key: CROSSLINE_AGENT_PHRASE_MIN_MS
+        value: "600"
       # Keyterms (names speech-to-text should expect) are OFF: on background noise
       # Saaras answers with one of them. Real calls heard "Crossline." (call 12) and
       # "Quick." x3 from "QuickKart" (call 14); a with/without test showed no gain.

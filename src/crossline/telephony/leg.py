@@ -28,6 +28,7 @@ from crossline.turn.detector import (
     SpeechConfirmed,
     SpeechStarted,
     TurnDetector,
+    TurnDone,
     TurnEnded,
     TurnMayEnd,
 )
@@ -36,7 +37,7 @@ PIPELINE_RATE = 16000
 
 Send = Callable[[str], Awaitable[None]]
 TurnHandler = Callable[
-    [TurnEnded | TurnMayEnd | SpeechStarted], Awaitable[None]
+    [TurnEnded | TurnMayEnd | SpeechStarted | TurnDone], Awaitable[None]
 ]  # also gets early-start hints
 StartHandler = Callable[[twilio.Start], Awaitable[None]]
 
@@ -182,6 +183,10 @@ class PhoneLeg:
         self.echo_blocked_ms += frame_ms
         return bytes(len(pcm8k))  # silence, so the turn detector keeps its timing
 
+    def use_detector(self, detector: TurnDetector) -> None:
+        """Switch turn detector (e.g. once the role is known), before audio arrives."""
+        self._detector = detector
+
     def set_turn_handler(self, on_turn: TurnHandler | None) -> None:
         self._on_turn = on_turn
 
@@ -194,7 +199,7 @@ class PhoneLeg:
             elif isinstance(event, SpeechStarted):
                 if self._on_turn:
                     await self._on_turn(event)  # e.g. to warm connections early
-            elif isinstance(event, (TurnEnded, TurnMayEnd)) and self._on_turn:
+            elif isinstance(event, (TurnEnded, TurnMayEnd, TurnDone)) and self._on_turn:
                 await self._on_turn(event)
             elif isinstance(event, NoiseIgnored):
                 self.noise_ignored += 1

@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import logging
 import math
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,9 +24,28 @@ from dataclasses import dataclass
 from crossline.pipeline.chained import ChainedPipeline, Timings, TurnResult
 from crossline.providers.base import ProviderError
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import SpeechStarted, TurnEnded, TurnMayEnd
+from crossline.turn.detector import SpeechStarted, TurnDone, TurnEnded, TurnMayEnd
 
 log = logging.getLogger("crossline.interpreter")
+
+# A piece ending on one of these stopped mid-clause, whatever its punctuation
+# (Saaras wrote "this is Mujib from." for a piece cut before "QuickKart support").
+# Not pronouns: "Sorry about that.", "Thank you.", "I will check it." end clauses.
+_DANGLING = set(
+    "a an the and or but so because if to of for from with by at in on into about as than "
+    "my your our their his her its which who whose when where while "
+    "is are was were be been will would can could should shall may might must do does did "
+    "not very just also".split()
+)
+
+
+def clause_end(text: str) -> bool:
+    """Does this text end a clause, so it can be translated on its own?"""
+    text = text.rstrip()
+    if not text or text[-1] not in ".?!,;:":
+        return False  # no punctuation: they were still in the middle of it
+    words = re.findall(r"[\w']+", text.lower())
+    return bool(words) and words[-1] not in _DANGLING
 
 
 @dataclass(frozen=True)
@@ -55,6 +75,7 @@ class Early:
     pcm16: bytes
     task: asyncio.Task
     started: float  # perf_counter
+    hint: bool = True  # from a TurnMayEnd hint (False: a clause piece heard at once)
 
 
 def _ms_since(start: float) -> float:
@@ -124,7 +145,12 @@ class Interpreter:
         # A translation never starts in someone's ear while they're mid-sentence:
         # it waits for them to finish, up to this long (call 14).
         listener_wait_s: float = 5.0,
+        # Pieces of a reply (phrases) are translated only from whole clauses: half a
+        # clause is held and joined to the next piece, or spoken when the reply ends.
+        clause_guard: bool = False,
     ) -> None:
+        self.clause_guard = clause_guard
+        self._held_text, self._held_language = "", None
         self.pipeline, self.output, self.name = pipeline, output, name
         self.listener_wait_s = listener_wait_s
         self.on_understood = on_understood
@@ -141,7 +167,7 @@ class Interpreter:
 
     async def on_turn(
         self,
-        turn: TurnEnded | TurnMayEnd | SpeechStarted,
+        turn: TurnEnded | TurnMayEnd | SpeechStarted | TurnDone,
         detected_at: float | None = None,
         held: bool = False,
     ) -> None:
@@ -158,8 +184,19 @@ class Interpreter:
             if not held:
                 self._start_early(turn)
             return
+        if isinstance(turn, TurnDone):
+            if not self.clause_guard:
+                return
+            # The reply is over: speak whatever half clause is still held.
+            turn = TurnEnded(b"", 16000, 0.0, turn.at_ms, reason="done")
         at = time.perf_counter() if detected_at is None else detected_at
-        await self._queue.put((turn, at, held, self._take_early(turn.pcm16)))
+        early = self._take_early(turn.pcm16)
+        if early is None and self.clause_guard and turn.pcm16 and not held:
+            # Hear this piece now, not after the last piece's voice has gone out.
+            task = asyncio.create_task(self.pipeline.transcribe(turn.pcm16, turn.sample_rate))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+            early = Early(turn.pcm16, task, at, hint=False)
+        await self._queue.put((turn, at, held, early))
 
     def warm_now(self) -> None:
         """Warm the providers' connections in the background (at most once a second)."""
@@ -172,9 +209,11 @@ class Interpreter:
         task.add_done_callback(self._warm_tasks.discard)
 
     def _start_early(self, hint: TurnMayEnd) -> None:
-        task = asyncio.create_task(
-            self.pipeline.understand(hint.pcm16, hint.sample_rate, remember=False)
-        )
+        if self.clause_guard:  # what to translate is decided once the piece is heard
+            work = self.pipeline.transcribe(hint.pcm16, hint.sample_rate)
+        else:
+            work = self.pipeline.understand(hint.pcm16, hint.sample_rate, remember=False)
+        task = asyncio.create_task(work)
         # A dropped task's error is not news: the turn gets translated afresh.
         task.add_done_callback(lambda t: t.cancelled() or t.exception())
         self._early.append(Early(hint.pcm16, task, time.perf_counter()))
@@ -207,11 +246,32 @@ class Interpreter:
                 self._queue.task_done()
 
     async def _understand(self, turn: TurnEnded, early: "Early | None"):
+        if self.clause_guard:
+            return await self._understand_clause(turn, early)
         if early is None:
             return await self.pipeline.understand(turn.pcm16, turn.sample_rate)
         result = await early.task
         self.pipeline.remember(result.translated_text)
         return result
+
+    async def _understand_clause(self, turn: TurnEnded, early: "Early | None"):
+        """None while half a clause is held for the next piece."""
+        if turn.reason == "done":  # the reply is over
+            text, language = self._held_text, self._held_language
+            self._held_text = ""
+            return await self.pipeline.finish(text, language) if text else None
+        if early is None:
+            transcript, stt_ms = await self.pipeline.transcribe(turn.pcm16, turn.sample_rate)
+        else:
+            transcript, stt_ms = await early.task
+        text = " ".join(t for t in (self._held_text, transcript.text.strip()) if t)
+        if turn.reason == "phrase" and text and not clause_end(text):
+            self._held_text = text.rstrip(".?!")  # the full stop was a guess, not a sentence end
+            self._held_language = transcript.language
+            log.info("%s: holding half a clause %r for the next piece", self.name, text)
+            return None
+        self._held_text = ""
+        return await self.pipeline.finish(text, transcript.language, stt_ms, transcript.detected)
 
     async def _translate(
         self, turn: TurnEnded, detected_at: float, held: bool, first: bool, early: "Early | None"
@@ -219,6 +279,8 @@ class Interpreter:
         queue_ms = _ms_since(detected_at)
         head_start_ms = round((detected_at - early.started) * 1000, 1) if early else 0.0
         result = await self._understand(turn, early)
+        if result is None:
+            return  # half a clause, held for the next piece
         if self.on_understood is not None:
             self.on_understood(result, turn)
         waited_s = 0.0
@@ -251,12 +313,14 @@ class Interpreter:
             first_turn=first,
             held=held,
             voice_ms=voice_ms,
-            early_start=early is not None,
+            early_start=early is not None and early.hint,
             head_start_ms=max(0.0, head_start_ms),
         )
         self.records.append(record)
-        # Understanding still to do after the turn was detected (none if the early start won).
-        left_ms = max(0.0, timings.stt_ms + timings.translate_ms - record.head_start_ms)
+        # Understanding still to do once the turn left the queue: an early start, or a
+        # clause piece heard while it waited, did some of it before.
+        ahead_ms = record.head_start_ms + queue_ms if early is not None else 0.0
+        left_ms = max(0.0, timings.stt_ms + timings.translate_ms - ahead_ms)
         log.info(
             "%s turn: %r -> %r | speech end -> audio %.0f ms = endpoint %.0f + queue %.0f"
             " + stt %.0f + translate %.0f + tts %.0f (+ %.0f other)%s%s",
@@ -270,7 +334,8 @@ class Interpreter:
             record.timings.translate_ms,
             record.timings.tts_ms,
             first_audio_ms - queue_ms - record.timings.tts_ms - left_ms,
-            (f" | early start {record.head_start_ms:.0f} ms ahead" if record.early_start else ""),
+            (f" | early start {record.head_start_ms:.0f} ms ahead" if record.early_start else "")
+            + (" | heard while queued" if early is not None and not early.hint else ""),
             (f" | voice streamed, whole {voice_ms:.0f} ms" if self.stream_voice else "")
             + (" | first turn" if record.first_turn else "")
             + (" | said on hold" if held else ""),
