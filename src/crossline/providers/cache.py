@@ -13,6 +13,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator
 from difflib import SequenceMatcher
 
+from crossline.clauses import differs_in_sensitive
 from crossline.providers.base import ProviderError, Speech, TextToSpeech, Translator
 
 log = logging.getLogger("crossline.cache")
@@ -124,8 +125,11 @@ class CachedTranslator(Translator):
                 continue
             candidate = ("translation", source, target, near)
             ratio = SequenceMatcher(None, near, heard).ratio()
-            if ratio >= best_ratio and self.cache.get(candidate) is not None:
-                best, best_ratio = candidate, ratio
+            if ratio < best_ratio or self.cache.get(candidate) is None:
+                continue
+            if differs_in_sensitive(anchor, text):
+                continue  # a name, number, money or date differs: never guess those
+            best, best_ratio = candidate, ratio
         return best
 
     def has(self, text: str, source: str, target: str) -> bool:

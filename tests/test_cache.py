@@ -137,12 +137,33 @@ async def opening_translator():
     return translator, inner
 
 
-async def test_an_approved_opening_matches_despite_speech_to_text_spelling():
-    translator, inner = await opening_translator()
-    heard = "Hello, this is Mujib from Quick Card support."
+async def test_an_approved_opening_matches_when_only_ordinary_words_differ():
+    cache, inner = PhraseCache(), CountingTranslator()
+    opening = "Hello, thank you for calling QuickKart customer support."
+    translator = CachedTranslator(inner, cache, anchors=[opening])
+    await translator.translate(opening, "en", "te")
+    heard = "Hello, thanks for calling QuickKart customer support."
     assert translator.has(heard, "en", "te")
-    assert await translator.translate(heard, "en", "te") == f"<te:{OPENING}>"
-    assert inner.calls == 2
+    assert await translator.translate(heard, "en", "te") == f"<te:{opening}>"
+    assert inner.calls == 1
+
+
+@pytest.mark.parametrize(
+    "heard",
+    [
+        "Hello, this is Mujeeb from QuickCard support.",  # another company in the ear
+        "Hello, this is Mujib from Quick Card support.",  # names differ: not served
+        "Hello, this is Mujeeb from QuickKart support 2.",  # a number
+        "Hello, this is Mujeeb from QuickKart support, ₹50.",  # money
+    ],
+)
+async def test_a_difference_in_a_name_number_or_money_is_never_served_from_cache(heard):
+    # Senior review: "QuickKart" and "QuickCard" clear any healthy similarity
+    # threshold and put the wrong company in the caller's ear.
+    translator, inner = await opening_translator()
+    assert not translator.has(heard, "en", "te")
+    await translator.translate(heard, "en", "te")
+    assert inner.calls == 3
 
 
 async def test_a_short_phrase_never_matches_loosely():

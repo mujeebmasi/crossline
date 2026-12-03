@@ -93,3 +93,40 @@ def test_the_final_text_is_trimmed_even_when_it_spells_the_said_part_differently
 
 def test_with_nothing_said_early_the_final_text_is_kept_whole():
     assert PartialClauses().remainder("How much did you pay?") == "How much did you pay?"
+
+
+# Senior review: partial-text clauses go early only without a digit, date, name or
+# currency; anything with one waits for the final transcript, where drift can't reach.
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Your order 567 is ready.",
+        "It will arrive by six.",
+        "You paid ₹250.",
+        "It comes tomorrow.",
+        "This is Mujib from QuickKart.",
+    ],
+)
+def test_a_sentence_with_a_number_money_date_or_name_waits_for_the_final_text(sentence):
+    _, said = feed([f"{sentence} Is", f"{sentence} Is that"])
+    assert said == []
+
+
+def test_nothing_after_such_a_sentence_jumps_ahead_of_it():
+    _, said = feed(
+        [
+            "Your order 567 is ready. Thank you. Is",
+            "Your order 567 is ready. Thank you. Is that",
+        ]
+    )
+    assert said == []  # "Thank you." must not be heard before the order number
+
+
+def test_the_final_text_is_kept_whole_when_nothing_went_early():
+    clauses, _ = feed(["It will arrive by six. Is", "It will arrive by six. Is that"])
+    assert clauses.remainder("It will arrive by six. Is that okay?") == (
+        "It will arrive by six. Is that okay?"
+    )

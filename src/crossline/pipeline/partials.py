@@ -8,12 +8,16 @@ in a row agree on it (partials flip back and forth: "Thank you." -> "Thank" ->
 commas also split numbers ("five, six, seven"). The clause guard still applies,
 since a full stop can follow half a clause ("this is Mujib from.").
 
+Only sentences without a number, money, a date or a name go early: partials drift
+on exactly those ("five, six, s"), so such a sentence, and everything after it,
+waits for the final text (senior review).
+
 When the final text arrives, what was already said is cut off its front.
 """
 
 import re
 
-from crossline.clauses import clause_end
+from crossline.clauses import clause_end, has_sensitive
 
 _SENTENCE_END = re.compile(r"[.?!]$")
 
@@ -29,9 +33,14 @@ class PartialClauses:
         self.said: list[str] = []  # sentences committed so far, in order
         self._said_words: list[str] = []  # their words, normalised
         self._candidate: list[str] | None = None  # last update's next sentence
+        # A sentence with a number, money, a date or a name waits for the final text
+        # (partials drift on exactly those), and nothing after it may go before it.
+        self._blocked = False
 
     def update(self, partial: str) -> list[str]:
         """Sentences that are now surely finished (usually none)."""
+        if self._blocked:
+            return []
         words = partial.split()
         done = len(self._said_words)
         if [_norm(w) for w in words[:done]] != self._said_words:
@@ -45,6 +54,9 @@ class PartialClauses:
             self._candidate = None
             return []
         candidate = rest[:end]
+        if has_sensitive(" ".join(candidate)):
+            self._blocked = True
+            return []
         agreed = self._candidate is not None and [_norm(w) for w in candidate] == [
             _norm(w) for w in self._candidate
         ]
