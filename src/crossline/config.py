@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     # If a translation takes longer than this (ms), send it again and use whichever
     # answer comes first: trims the occasional 2-3 s stall. 0 turns it off.
     translate_hedge_ms: int = 1000
+    # Voice speed (Sarvam Bulbul, 0.5-2.0). A little above 1 means each person spends
+    # less time listening to the translation before they can reply.
+    tts_pace: float = 1.15
+    # How long the line must be quiet before a sentence counts as finished (ms).
+    # Shorter answers sooner but may cut people off mid-sentence.
+    end_of_turn_ms: int = 500
+    # Ask Twilio to record the calls Crossline places, one channel per direction
+    # (what the person said / what they heard): for measuring delays. Costs a little.
+    record_calls: bool = False
 
     @property
     def keyterms(self) -> list[str]:

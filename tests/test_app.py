@@ -470,3 +470,29 @@ def test_translations_are_hedged_unless_turned_off():
     assert isinstance(on, HedgedTranslator) and on.after_s == 1.0
     off = build_pipeline(Settings(_env_file=None, translate_hedge_ms=0), "en", "te").translator
     assert not isinstance(off, HedgedTranslator)
+
+
+def test_the_voice_speaks_a_little_faster_by_default_and_can_be_set():
+    from crossline.app import build_pipeline
+
+    assert build_pipeline(Settings(_env_file=None, tts="sarvam-flash"), "en", "te").tts.pace == 1.15
+    slow = Settings(_env_file=None, tts="sarvam-flash", tts_pace=1.0)
+    assert build_pipeline(slow, "en", "te").tts.pace == 1.0
+    assert build_pipeline(Settings(_env_file=None), "en", "te") is not None  # fake voice: no pace
+
+
+def test_the_end_of_turn_wait_is_a_setting_and_stays_half_a_second():
+    from crossline.app import turn_detector
+
+    assert turn_detector(Settings(_env_file=None)).pause_ms == 500
+    assert turn_detector(Settings(_env_file=None, end_of_turn_ms=400)).pause_ms == 400
+
+
+def test_calls_are_recorded_on_two_channels_only_when_asked():
+    client, app, placed = bridge_client()
+    client.post("/twilio/voice", data={"From": "+911234"})
+    assert wait_for(lambda: placed) and "Record" not in placed[0]
+    client, app, placed = bridge_client(record_calls=True)
+    client.post("/twilio/voice", data={"From": "+911234"})
+    assert wait_for(lambda: placed)
+    assert placed[0]["Record"] == ["true"] and placed[0]["RecordingChannels"] == ["dual"]

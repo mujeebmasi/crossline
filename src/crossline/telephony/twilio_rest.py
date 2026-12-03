@@ -46,17 +46,21 @@ class TwilioClient:
         twiml: str,
         status_callback: str | None = None,
         timeout_s: int | None = None,
+        record: bool = False,
     ) -> str:
         """Place an outbound call that runs `twiml` when answered. Returns the call SID.
 
         `status_callback`: Twilio POSTs the call's final status (completed, busy,
         no-answer, failed, canceled) there. `timeout_s`: stop ringing after this long.
+        `record`: Twilio records the call on two channels (each direction separately).
         """
         form = {"To": to, "From": from_, "Twiml": twiml}
         if status_callback:
             form |= {"StatusCallback": status_callback, "StatusCallbackMethod": "POST"}
         if timeout_s:
             form["Timeout"] = str(timeout_s)
+        if record:
+            form |= {"Record": "true", "RecordingChannels": "dual", "RecordingTrack": "both"}
         body = await self._post("/Calls.json", form)
         return body["sid"]
 

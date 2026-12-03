@@ -78,16 +78,26 @@ def build_pipeline(
         if settings.keyterms and stt_name.startswith("sarvam")
         else {}
     )
+    tts_options = {"pace": settings.tts_pace} if settings.tts.startswith("sarvam") else {}
     translator = create("translator", settings.translator)
     if settings.translate_hedge_ms > 0:
         translator = HedgedTranslator(translator, after_s=settings.translate_hedge_ms / 1000)
     return ChainedPipeline(
         create("stt", stt_name, **hints),
         translator,
-        create("tts", settings.tts),
+        create("tts", settings.tts, **tts_options),
         source=source,
         target=target,
         stt_language=stt_language,
+    )
+
+
+def turn_detector(settings: Settings) -> TurnDetector:
+    """A phone line's turn detector, from settings."""
+    return TurnDetector(
+        sample_rate=PIPELINE_RATE,
+        pause_ms=settings.end_of_turn_ms,
+        early_ms=settings.early_start_ms or None,
     )
 
 
@@ -192,6 +202,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                 twiml=stream_twiml(stream_url(base), {"bridge": bridge.id, "role": role}),
                 status_callback=f"{base}/twilio/call-status?bridge={bridge.id}&role={role}",
                 timeout_s=settings.ring_timeout_s,
+                record=settings.record_calls,
             )
         except Exception as exc:  # noqa: BLE001  (logged; the other side is told)
             log.warning("bridge %s: couldn't call the %s: %s", bridge.id, role, exc)
@@ -313,7 +324,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                 )
                 leg.set_turn_handler(state["interpreter"].on_turn)
 
-        detector = TurnDetector(sample_rate=PIPELINE_RATE, early_ms=settings.early_start_ms or None)
+        detector = turn_detector(settings)
         leg = PhoneLeg(websocket.send_text, on_start=on_start, detector=detector)
         try:
             while not leg.ended.is_set():
