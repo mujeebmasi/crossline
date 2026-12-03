@@ -460,3 +460,13 @@ def test_name_hints_are_left_out_for_providers_without_them():
 
     settings = Settings(_env_file=None, stt_keyterms="QuickKart")  # fake speech-to-text
     assert caller_pipeline(settings) is not None
+
+
+def test_translations_are_hedged_unless_turned_off():
+    from crossline.app import build_pipeline
+    from crossline.providers.hedge import HedgedTranslator
+
+    on = build_pipeline(Settings(_env_file=None), "en", "te").translator
+    assert isinstance(on, HedgedTranslator) and on.after_s == 1.0
+    off = build_pipeline(Settings(_env_file=None, translate_hedge_ms=0), "en", "te").translator
+    assert not isinstance(off, HedgedTranslator)

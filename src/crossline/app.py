@@ -46,6 +46,7 @@ from crossline.messages import (
 )
 from crossline.pipeline.chained import ChainedPipeline
 from crossline.providers import fake, sarvam  # noqa: F401  (register providers)
+from crossline.providers.hedge import HedgedTranslator
 from crossline.providers.registry import create
 from crossline.telephony import twilio
 from crossline.telephony.leg import PIPELINE_RATE, PhoneLeg
@@ -77,9 +78,12 @@ def build_pipeline(
         if settings.keyterms and stt_name.startswith("sarvam")
         else {}
     )
+    translator = create("translator", settings.translator)
+    if settings.translate_hedge_ms > 0:
+        translator = HedgedTranslator(translator, after_s=settings.translate_hedge_ms / 1000)
     return ChainedPipeline(
         create("stt", stt_name, **hints),
-        create("translator", settings.translator),
+        translator,
         create("tts", settings.tts),
         source=source,
         target=target,

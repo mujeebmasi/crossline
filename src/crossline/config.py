@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # Words speech-to-text should expect, comma-separated: brand, product and
     # place names, e.g. "QuickKart,Bolna" (Sarvam's keyterms; up to 50).
     stt_keyterms: str | None = None
+    # If a translation takes longer than this (ms), send it again and use whichever
+    # answer comes first: trims the occasional 2-3 s stall. 0 turns it off.
+    translate_hedge_ms: int = 1000
 
     @property
     def keyterms(self) -> list[str]:
