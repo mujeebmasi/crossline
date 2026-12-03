@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     twilio_api_key_secret: str | None = None
     caller_stt: str | None = None  # optional override for the caller -> agent direction
     # Words speech-to-text should expect, comma-separated: brand, product and
-    # place names, e.g. "QuickKart,Bolna" (Sarvam's keyterms; up to 50).
+    # place names, e.g. "QuickKart" (Sarvam's keyterms; up to 50).
     stt_keyterms: str | None = None
     # If a translation takes longer than this (ms), send it again and use whichever
     # answer comes first: trims the occasional 2-3 s stall. 0 turns it off.

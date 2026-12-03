@@ -38,9 +38,11 @@ services:
         value: en
       - key: CROSSLINE_DETECT_CALLER_LANGUAGE
         value: "true"
-      # Names speech-to-text should expect (brands, products), comma-separated.
+      # Names the CALLER may say (the store's brands, products), comma-separated.
+      # Only words callers really say: on a click or an echo, speech-to-text can
+      # answer with one of these (call 12 heard "Crossline." from a blip).
       - key: CROSSLINE_STT_KEYTERMS
-        value: QuickKart,Bolna,Crossline
+        value: QuickKart
       # Secrets and personal numbers: entered in Render's dashboard.
       - key: SARVAM_API_KEY
         sync: false
