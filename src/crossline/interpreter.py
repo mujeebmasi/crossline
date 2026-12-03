@@ -121,8 +121,12 @@ class Interpreter:
         # Told about each understood turn, before its voice is made (e.g. to follow
         # the language the caller speaks).
         on_understood: Callable[[TurnResult, TurnEnded], None] | None = None,
+        # A translation never starts in someone's ear while they're mid-sentence:
+        # it waits for them to finish, up to this long (call 14).
+        listener_wait_s: float = 5.0,
     ) -> None:
         self.pipeline, self.output, self.name = pipeline, output, name
+        self.listener_wait_s = listener_wait_s
         self.on_understood = on_understood
         self.stream_voice = stream_voice
         self.records: list[TurnRecord] = []
@@ -217,6 +221,13 @@ class Interpreter:
         result = await self._understand(turn, early)
         if self.on_understood is not None:
             self.on_understood(result, turn)
+        waited_s = 0.0
+        if result.translated_text:
+            waited_s = await self.output.wait_until_listener_quiet(self.listener_wait_s)
+            if waited_s >= 0.02:
+                log.info(
+                    "%s: waited %.0f ms for the listener to finish", self.name, waited_s * 1000
+                )
         if self.stream_voice:
             if not result.translated_text:
                 return  # no words were heard

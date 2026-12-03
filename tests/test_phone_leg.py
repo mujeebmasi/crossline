@@ -322,3 +322,14 @@ async def test_after_an_interruption_the_echo_of_what_already_played_is_not_a_se
     await leg.clear()  # interrupted
     await feed(leg, speech(450, amplitude=ECHO) + silence(800))
     assert turns == []
+
+
+async def test_the_leg_knows_when_its_person_is_in_the_middle_of_a_sentence():
+    leg = PhoneLeg(Wire().send)
+    await leg.handle(start_message())
+    await feed(leg, silence(400) + speech(100))
+    assert not leg.listener_talking  # a blip is not someone talking
+    await feed(leg, speech(500))
+    assert leg.listener_talking
+    await feed(leg, silence(700))  # their turn ended
+    assert not leg.listener_talking

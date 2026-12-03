@@ -99,6 +99,11 @@ class TurnDetector:
         self._last_loud_end_ms = 0.0
         self._last_loud_index = 0  # index in self._turn of the last loud frame
 
+    @property
+    def talking(self) -> bool:
+        """Someone is mid-sentence: speech confirmed and the turn not ended yet."""
+        return self._speaking and self._confirmed
+
     def feed(self, pcm16: bytes) -> list[Event]:
         data = self._pending + pcm16
         events: list[Event] = []

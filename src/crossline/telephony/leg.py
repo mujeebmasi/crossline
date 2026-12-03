@@ -80,6 +80,22 @@ class PhoneLeg:
         self._stream_holds_lock = False
 
     @property
+    def listener_talking(self) -> bool:
+        """This leg's person is in the middle of a sentence (a blip doesn't count)."""
+        return self._detector.talking
+
+    async def wait_until_listener_quiet(self, max_s: float) -> float:
+        """Don't talk over them: wait (up to `max_s`) until they finish their
+        sentence. Returns the seconds waited."""
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        while self.listener_talking and not self.ended.is_set():
+            if loop.time() - start >= max_s:
+                break
+            await asyncio.sleep(0.02)
+        return loop.time() - start
+
+    @property
     def playing(self) -> bool:
         return bool(self._pending_marks) or self._streaming
 

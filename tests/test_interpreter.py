@@ -329,3 +329,46 @@ async def test_someone_starting_to_speak_warms_the_connections_once():
     await interpreter.on_turn(SpeechStarted(at_ms=9000))
     await asyncio.sleep(0.05)
     assert translator.warmed == 1  # closed: nothing
+
+
+async def test_a_translation_waits_until_the_listener_finishes_their_own_sentence():
+    # Call 14: a translation played into Mustafa's ear while he was talking.
+    from phone_audio import media_messages, silence, speech
+
+    sent = []
+
+    async def send(message: str) -> None:
+        sent.append(json.loads(message)["event"])
+
+    leg = PhoneLeg(send)
+    await leg.handle(json.dumps({"event": "start", "start": {"streamSid": "S", "callSid": "CA1"}}))
+    for message in media_messages(silence(400) + speech(600)):
+        await leg.handle(message)  # the listener is mid-sentence
+    interpreter = Interpreter(pipeline(), output=leg)
+    await interpreter.on_turn(turn())
+    await asyncio.sleep(0.3)
+    assert "media" not in sent  # nothing played over them
+    for message in media_messages(silence(700)):
+        await leg.handle(message)  # they finished
+    await interpreter.drain()
+    assert "media" in sent
+    await interpreter.close()
+
+
+async def test_a_listener_who_keeps_talking_does_not_hold_the_translation_forever():
+    from phone_audio import media_messages, silence, speech
+
+    sent = []
+
+    async def send(message: str) -> None:
+        sent.append(json.loads(message)["event"])
+
+    leg = PhoneLeg(send)
+    await leg.handle(json.dumps({"event": "start", "start": {"streamSid": "S", "callSid": "CA1"}}))
+    for message in media_messages(silence(400) + speech(600)):
+        await leg.handle(message)
+    interpreter = Interpreter(pipeline(), output=leg, listener_wait_s=0.2)
+    await interpreter.on_turn(turn())
+    await asyncio.wait_for(interpreter.drain(), 2)
+    assert "media" in sent
+    await interpreter.close()
