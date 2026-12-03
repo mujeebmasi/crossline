@@ -1,0 +1,385 @@
+import { Code2, Headphones, Languages, PhoneForwarded } from 'lucide-react';
+import { AudioPath } from '@/components/audio-path';
+import { CallReplay } from '@/components/call-replay';
+import { SpeedChart, TurnTimeline } from '@/components/charts';
+import { HandoffSequence } from '@/components/handoff-sequence';
+import { CALLS, NUMBERS, PROJECT, REPO_URL } from '@/lib/results';
+
+// The home page: what Crossline does, how fast, and how it is built, down to
+// the modules and messages. Every number comes from src/lib/results.ts.
+
+const latest = CALLS[CALLS.length - 1];
+const firstTeEn = CALLS.find((c) => c.teEn !== null)!;
+const firstEnTe = CALLS.find((c) => c.enTe !== null)!;
+const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
+
+const DIRECTIONS = [
+  {
+    title: 'Caller to agent',
+    note: 'Telugu (or Hindi) speech becomes English speech.',
+    tone: 'border-te',
+    stats: [
+      { value: seconds(latest.teEn!), label: 'Translated voice starts', detail: 'after the caller stops, median' },
+      { value: seconds(firstTeEn.teEn!), label: 'In the first real call', detail: '30 Nov, before the speed work' },
+      { value: '2 steps', label: 'Per sentence', detail: 'Saaras goes straight from Telugu speech to English text, then the voice' },
+      { value: `${NUMBERS.length} of ${NUMBERS.length}`, label: 'Spoken numbers heard right', detail: 'order and phone numbers, rupees, times' },
+    ],
+  },
+  {
+    title: 'Agent to caller',
+    note: 'English speech becomes everyday Telugu speech.',
+    tone: 'border-en',
+    stats: [
+      { value: seconds(latest.enTe!), label: 'Translated voice starts', detail: 'after the agent stops, median' },
+      { value: seconds(firstEnTe.enTe!), label: 'In the first two-way call', detail: '1 Dec, before the early start' },
+      { value: '3 steps', label: 'Per sentence', detail: 'speech to text, English to Telugu, then the voice' },
+      { value: '~0.7 s', label: 'The translate step', detail: 'the slowest part, and the next to speed up' },
+    ],
+  },
+];
+
+const STEPS = [
+  {
+    icon: PhoneForwarded,
+    title: 'Bolna hands over',
+    text: "Bolna's AI agent talks to the caller in Telugu. When the caller asks for a person, it sends Crossline a summary of the call and transfers it.",
+  },
+  {
+    icon: Languages,
+    title: 'Crossline joins the line',
+    text: 'Crossline calls an English-speaking agent, reads them the summary in English, and connects the two through itself.',
+  },
+  {
+    icon: Headphones,
+    title: 'Each hears their own language',
+    text: 'Every sentence is translated when the speaker pauses, and spoken on the other line in a natural voice.',
+  },
+];
+
+const CONTRACTS = [
+  {
+    title: 'Providers',
+    file: 'providers/base.py',
+    note: 'Speech-to-text, translation and voice are three small interfaces, picked by name in settings. Tests use fakes.',
+    code: `SpeechToText.transcribe(pcm16, sample_rate, language)
+  -> Transcript(text, language)
+
+Translator.translate(text, source, target, context)
+  -> str
+
+TextToSpeech.stream(text, language)
+  -> async chunks of 8 kHz μ-law`,
+  },
+  {
+    title: 'Turn events',
+    file: 'turn/detector.py',
+    note: 'What the turn detector tells the rest of Crossline, from 20 ms frames of audio.',
+    code: `SpeechStarted(at_ms)          -> barge-in
+TurnMayEnd(pcm16, at_ms)      -> early start
+TurnEnded(pcm16, speech_ms,
+          endpoint_ms, reason) -> translate
+NoiseIgnored(duration_ms)     -> nothing`,
+  },
+  {
+    title: 'Twilio stream messages',
+    file: 'telephony/twilio.py',
+    note: 'JSON over the websocket, one stream per person.',
+    code: `in:  start  {streamSid, callSid, customParameters}
+     media  {payload: 20 ms of μ-law, base64}
+     mark   {name}   (a reply finished playing)
+     stop
+out: media, mark, clear (drop what is queued)`,
+  },
+  {
+    title: 'HTTP routes',
+    file: 'app.py',
+    note: 'How Bolna, Twilio and the browser console reach Crossline.',
+    code: `POST /bolna/pre-transfer   call summary
+POST /twilio/voice         TwiML: open the stream
+POST /twilio/call-status   busy / no answer
+WS   /twilio/stream        call audio
+POST /bridge/start         test call (token)
+GET  /agent                browser console`,
+  },
+];
+
+const STACK = [
+  { name: 'Bolna', logo: '/logos/bolna.svg', text: 'The AI voice agent that talks first, then sends the summary and transfers the call' },
+  { name: 'Twilio', logo: '/logos/twilio.svg', text: 'Phone numbers, both call legs, live call audio and the browser Voice SDK' },
+  { name: 'Sarvam AI', logo: '/logos/sarvam.svg', text: 'Saaras hears, Mayura translates, Bulbul speaks' },
+  { name: 'Python', logo: '/logos/python.svg', text: `The whole server: ${PROJECT.codeLines.toLocaleString('en-IN')} lines of code` },
+  { name: 'FastAPI', logo: '/logos/fastapi.svg', text: 'Webhooks, and the websockets that carry call audio' },
+  { name: 'NumPy', logo: '/logos/numpy.svg', text: 'Audio maths: loudness, echo guard, resampling' },
+  { name: 'pytest', logo: '/logos/pytest.svg', text: `${PROJECT.tests} tests, all with fake providers, so they cost nothing` },
+  { name: 'GitHub Actions', logo: '/logos/githubactions.svg', text: 'Tests and lint on every push' },
+  { name: 'uv', logo: '/logos/uv.svg', text: 'Python packages and scripts' },
+  { name: 'Ruff', logo: '/logos/ruff.svg', text: 'Lint and formatting' },
+  { name: 'ngrok', logo: '/logos/ngrok.svg', text: 'A public address for the laptop server during tests' },
+];
+
+function SectionHead({ id, title, text }: { id?: string; title: string; text?: string }) {
+  return (
+    <div id={id} className="scroll-mt-8">
+      <h2 className="font-display text-3xl font-semibold tracking-tight">{title}</h2>
+      {text && <p className="mt-2 max-w-2xl text-neutral-600">{text}</p>}
+    </div>
+  );
+}
+
+function SubHead({ title, text }: { title: string; text: string }) {
+  return (
+    <div>
+      <h3 className="font-display text-xl font-semibold tracking-tight">{title}</h3>
+      <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-neutral-600">{text}</p>
+    </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <div className="bg-white text-black">
+      <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-20 px-5 py-12 sm:px-8 lg:py-16">
+        <nav className="flex items-center justify-between">
+          <p className="font-display text-lg font-semibold tracking-tight">Crossline</p>
+          <a href={REPO_URL} className="inline-flex items-center gap-1.5 text-sm text-neutral-600 hover:text-black">
+            <Code2 className="size-4" aria-hidden="true" />
+            Code on GitHub
+          </a>
+        </nav>
+
+        {/* The promise on the left, a real call on the right. */}
+        <section className="-mt-6 grid items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <div>
+            <h1 className="font-display text-5xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">
+              The caller speaks Telugu. The agent hears English.
+            </h1>
+            <p className="mt-6 max-w-md text-lg leading-relaxed text-neutral-600">
+              When a Bolna AI voice agent hands a call to a person, Crossline joins the phone line and translates both
+              ways, one sentence at a time.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <a
+                href="#design"
+                className="inline-flex items-center gap-2 rounded-xl bg-brand px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-brand-dark"
+              >
+                See how it is built
+              </a>
+              <a
+                href={REPO_URL}
+                className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-6 py-3 text-base font-medium text-black transition-colors hover:border-brand"
+              >
+                <Code2 className="size-4" aria-hidden="true" />
+                Read the code
+              </a>
+            </div>
+            <p className="mt-6 text-sm text-neutral-600">Telugu, Hindi and English, on Sarvam AI speech models and Twilio phone lines.</p>
+          </div>
+          <CallReplay />
+        </section>
+
+        {/* The numbers, one column per direction of the call. */}
+        <section>
+          <SectionHead title="Two directions, measured on calls" text="Times run from the speaker going quiet to the other person hearing the first translated word." />
+          <div className="mt-8 grid gap-10 md:grid-cols-2">
+            {DIRECTIONS.map((d) => (
+              <div key={d.title} className={`border-t-2 pt-5 ${d.tone}`}>
+                <h3 className="text-lg font-semibold">{d.title}</h3>
+                <p className="mt-1 text-sm text-neutral-600">{d.note}</p>
+                <dl className="mt-5 divide-y divide-neutral-200">
+                  {d.stats.map((s) => (
+                    <div key={s.label} className="flex items-baseline justify-between gap-4 py-3">
+                      <div>
+                        <dt className="text-sm font-medium">{s.label}</dt>
+                        <dd className="text-xs text-neutral-600">{s.detail}</dd>
+                      </div>
+                      <p className="font-display text-2xl font-semibold whitespace-nowrap">{s.value}</p>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+          <p className="mt-6 max-w-2xl text-xs text-neutral-600">
+            Latest times are from robot call 2: two simulated phones with the real Sarvam models. Real phone calls add
+            about 0.1 to 0.3 s of network time. A Bolna transfer reached Crossline {PROJECT.handoffSeconds} s after
+            Bolna sent its summary (call 6).
+          </p>
+        </section>
+
+        <section>
+          <SectionHead title="How it works" />
+          <ol className="mt-8 grid gap-8 md:grid-cols-3">
+            {STEPS.map((step, i) => (
+              <li key={step.title} className="border-t border-neutral-200 pt-5">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                    <step.icon className="size-5" aria-hidden="true" />
+                  </span>
+                  <p className="font-display text-sm font-semibold text-brand">Step {i + 1}</p>
+                </div>
+                <p className="mt-2 text-lg font-semibold">{step.title}</p>
+                <p className="mt-2 text-sm leading-relaxed text-neutral-600">{step.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* The low-level design. */}
+        <section className="flex flex-col gap-12">
+          <SectionHead
+            id="design"
+            title="How it is built"
+            text="The low-level design: who talks to whom during a hand-off, every module the audio passes through, the timing of one sentence, and the interfaces between the parts."
+          />
+
+          <div className="flex flex-col gap-5">
+            <SubHead
+              title="The hand-off, message by message"
+              text="From the caller asking for a person to the two of them talking. Crossline places the agent's call itself, so the caller never waits in silence."
+            />
+            <div className="rounded-2xl border border-neutral-200 p-4 sm:p-6">
+              <HandoffSequence />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-5">
+            <SubHead
+              title="Inside Crossline: the audio path"
+              text="Each person's call arrives as its own media stream. The caller's Telugu crosses the top row from left to right; the agent's English crosses the bottom row from right to left."
+            />
+            <AudioPath />
+          </div>
+
+          <div className="flex flex-col gap-5">
+            <SubHead
+              title="One sentence in time"
+              text="One turn each way from robot call 2, in ms after the speaker went quiet. Speech-to-text starts 0.2 s into the pause (early start), so on the caller's side it is done before the pause is over."
+            />
+            <div className="grid gap-10 lg:grid-cols-2">
+              <div>
+                <p className="mb-3 text-sm font-semibold text-te">Caller to agent: &ldquo;My order number is 567.&rdquo;</p>
+                <TurnTimeline direction="teEn" />
+              </div>
+              <div>
+                <p className="mb-3 text-sm font-semibold text-en">Agent to caller: &ldquo;Sorry about that. Can you tell me your order number?&rdquo;</p>
+                <TurnTimeline direction="enTe" />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-5">
+            <SubHead title="Interfaces" text="The contracts between the parts, so each one can be tested, faked or replaced on its own." />
+            <div className="grid gap-4 md:grid-cols-2">
+              {CONTRACTS.map((c) => (
+                <div key={c.title} className="rounded-2xl border border-neutral-200 p-5">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h4 className="font-semibold">{c.title}</h4>
+                    <span className="text-xs text-neutral-500">{c.file}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-neutral-600">{c.note}</p>
+                  <pre className="mt-3 overflow-x-auto rounded-xl bg-neutral-950 p-4 text-[12.5px] leading-relaxed text-neutral-100">
+                    <code>{c.code}</code>
+                  </pre>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-6">
+          <SectionHead title="Faster, call by call" text="The median for every test call that connected, oldest first. Each row names what changed before that call." />
+          <div className="flex flex-wrap gap-5 text-xs text-neutral-600">
+            <span className="inline-flex items-center gap-2">
+              <span className="size-2.5 rounded-full bg-te" /> Telugu to English
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="size-2.5 rounded-full bg-en" /> English to Telugu
+            </span>
+          </div>
+          <SpeedChart />
+        </section>
+
+        <section className="flex flex-col gap-6">
+          <SectionHead
+            title="Numbers come through"
+            text="Order numbers, amounts and times matter most on a support call. Each sentence was spoken by a robot voice at phone quality and checked three ways."
+          />
+          <ul className="grid gap-x-10 sm:grid-cols-2">
+            {NUMBERS.map((n) => (
+              <li key={n.meaning} className="flex items-baseline gap-3 border-b border-neutral-200 py-3">
+                <span className="text-good font-semibold" aria-label="heard right">
+                  ✓
+                </span>
+                <span>
+                  <span lang="te" className="block font-script-te">
+                    {n.telugu}
+                  </span>
+                  <span className="text-xs text-neutral-500">{n.meaning}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="flex flex-col gap-6">
+          <SectionHead title="Built with" text={`${PROJECT.tests} tests and ${PROJECT.commits} small commits, each checked on GitHub.`} />
+          <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+            {STACK.map((s) => (
+              <li key={s.name} className="flex items-start gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-neutral-200 bg-white">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={s.logo} alt="" className="size-6 object-contain" />
+                </span>
+                <span>
+                  <span className="block font-semibold">{s.name}</span>
+                  <span className="text-sm text-neutral-600">{s.text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="flex flex-col gap-6">
+          <SectionHead title="Every test call" text="What changed before each call, and what it showed. Times are medians in ms." />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-neutral-300 text-left text-xs text-neutral-500">
+                  <th className="py-2 pr-4 font-medium">Call</th>
+                  <th className="py-2 pr-4 font-medium">Date</th>
+                  <th className="py-2 pr-4 font-medium">What changed</th>
+                  <th className="py-2 pr-4 text-right font-medium">Telugu to English</th>
+                  <th className="py-2 pr-4 text-right font-medium">English to Telugu</th>
+                  <th className="py-2 font-medium">What happened</th>
+                </tr>
+              </thead>
+              <tbody>
+                {CALLS.map((c) => (
+                  <tr key={c.call} className="border-b border-neutral-100 align-top">
+                    <td className="py-2.5 pr-4 font-medium whitespace-nowrap">{c.call}</td>
+                    <td className="py-2.5 pr-4 whitespace-nowrap text-neutral-600">{c.date}</td>
+                    <td className="py-2.5 pr-4 text-neutral-700">{c.change}</td>
+                    <td className="py-2.5 pr-4 text-right tabular-nums">{c.teEn?.toLocaleString('en-IN') ?? '–'}</td>
+                    <td className="py-2.5 pr-4 text-right tabular-nums">{c.enTe?.toLocaleString('en-IN') ?? '–'}</td>
+                    <td className="py-2.5 text-neutral-600">{c.outcome}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="flex flex-col items-start gap-4 border-t border-neutral-200 pt-12">
+          <h2 className="font-display text-3xl font-semibold tracking-tight">Read the code</h2>
+          <p className="max-w-xl text-neutral-600">
+            Python, {PROJECT.tests} tests, and notes on every real call: what was tried, what broke and what fixed it.
+          </p>
+          <a href={REPO_URL} className="rounded-xl bg-brand px-8 py-3 text-base font-semibold text-white transition-colors hover:bg-brand-dark">
+            Open on GitHub
+          </a>
+          <p className="mt-6 text-xs text-neutral-500">Crossline by Shaikh Abdul Mujeeb Masi.</p>
+        </section>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,68 @@
+@import 'tailwindcss';
+
+/* Colours named once, so pages write text-te or bg-brand. The brand blue is the
+   one used across the portfolio projects. Each direction of a call has its own
+   colour, used the same way everywhere: Telugu to English is blue, English to
+   Telugu is orange. */
+@theme {
+  --font-sans: var(--font-inter), sans-serif;
+  --font-display: var(--font-bricolage), var(--font-inter), sans-serif;
+  --font-script-te: var(--font-telugu), var(--font-inter), sans-serif;
+
+  --color-brand: #1780fe;
+  --color-brand-dark: #0b63d6;
+  --color-te: #1780fe; /* caller to agent: Telugu to English */
+  --color-en: #e8590c; /* agent to caller: English to Telugu */
+  --color-wait: #d4d4d4; /* the fixed end-of-turn wait */
+  --color-good: #16a34a;
+}
+
+body {
+  background: #fff;
+  color: #000;
+}
+
+@keyframes wave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.wave-bar {
+  transform-origin: bottom;
+  animation: wave 0.9s ease-in-out infinite;
+}
+
+.meter-fill {
+  transform-origin: left;
+  animation-name: fill;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave-bar,
+  .meter-fill {
+    animation: none;
+  }
+}
+
+a:focus-visible,
+button:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 3px;
+}
