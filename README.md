@@ -64,6 +64,11 @@ sent back, measured by Crossline's per-stage timing log:
 - **Next:** a smarter end-of-turn wait (0.5 s of the remaining 1.24 s), and saving test-call audio so wrong translations can be replayed and checked.
 
 ## Architecture: who does what
+
+![Crossline architecture: the caller, Bolna, Twilio, the Crossline server, Sarvam and the support agent, with the 7 steps of a hand-off](docs/architecture.png)
+
+(Drawn by `scripts/draw_architecture.py`; the SVG is in `docs/architecture.svg`.) The same flow as a simple chart:
+
 ```mermaid
 flowchart TD
     caller["📱 Caller<br/>speaks one of 10 Indian languages"]

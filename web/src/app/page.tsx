@@ -254,6 +254,22 @@ export default function HomePage() {
 
           <div className="flex flex-col gap-5">
             <SubHead
+              title="The whole system"
+              text="Every part and how they connect: the numbers on the arrows are the steps of a hand-off, blue is the caller's audio, orange the agent's."
+            />
+            <a href="/architecture.svg" className="block overflow-x-auto rounded-2xl border border-neutral-200 bg-[#121212]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/architecture.svg"
+                alt="Crossline architecture: the caller, Bolna, Twilio, the Crossline server, Sarvam AI and the support agent, with the seven steps of a hand-off."
+                className="w-full min-w-[900px]"
+              />
+            </a>
+            <p className="text-xs text-neutral-500">Open the image for full size.</p>
+          </div>
+
+          <div className="flex flex-col gap-5">
+            <SubHead
               title="The hand-off, message by message"
               text="From the caller asking for a person to the two of them talking. Crossline places the agent's call itself, so the caller never waits in silence."
             />
