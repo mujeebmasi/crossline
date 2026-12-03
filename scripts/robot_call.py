@@ -1,6 +1,6 @@
 """Robot two-person call: test the two-way bridge alone, with real providers, no phones.
 
-Two robot "phones" (a Telugu caller and an English agent) talk to Crossline over
+Two robot "phones" (a caller (Telugu, Hindi or Tamil) and an English agent) talk to Crossline over
 the same WebSocket protocol Twilio uses, in real time: 20 ms frames, quiet line
 noise between sentences, and marks sent back when the audio would have finished
 playing. The robots' sentences are spoken once by Sarvam TTS and cached.
@@ -15,6 +15,9 @@ Costs Sarvam only: about Rs 0.5 per sentence, plus the robots' voices the first 
 Run from the repo root:  uv run python scripts/robot_call.py
 Free check of the robots themselves (fake providers, tones instead of voices):
                          uv run python scripts/robot_call.py --fake
+Another caller language: --caller-language hi (the call starts in Telugu, as
+Bolna's summary is in English, and must switch to Hindi) or --caller-language ta
+(Bolna's summary is in Tamil, so the call starts in Tamil, hold message too).
 """
 
 import asyncio
@@ -61,15 +64,39 @@ FRAME = 160  # 20 ms of 8 kHz audio
 CACHE = ROOT / ".robot-call"
 LOUD = -1.0 if FAKE else 0.02  # RMS (0..1) above which a received frame counts as sound
 
-CONVERSATION = [  # (speaker, language, sentence)
-    ("caller", "te", "నమస్కారం, నా ఆర్డర్ నాలుగు రోజులుగా రాలేదు."),
-    ("agent", "en", "Sorry about that. Can you tell me your order number?"),
-    ("caller", "te", "నా ఆర్డర్ నంబర్ ఐదు ఆరు ఏడు."),
-    ("agent", "en", "Thank you. Your order will arrive today by six in the evening."),
-    ("caller", "te", "సరే, చాలా ధన్యవాదాలు."),
-    ("agent", "en", "You're welcome. Have a nice day."),
+CALLER_LANGUAGE = next(
+    (sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == "--caller-language"), "te"
+)
+CALLER_LINES = {  # the caller's three sentences, per language
+    "te": [
+        "నమస్కారం, నా ఆర్డర్ నాలుగు రోజులుగా రాలేదు.",
+        "నా ఆర్డర్ నంబర్ ఐదు ఆరు ఏడు.",
+        "సరే, చాలా ధన్యవాదాలు.",
+    ],
+    "hi": [
+        "नमस्ते, मेरा ऑर्डर चार दिन से नहीं आया है।",
+        "मेरा ऑर्डर नंबर पांच छह सात है।",
+        "ठीक है, बहुत धन्यवाद।",
+    ],
+    "ta": [
+        "வணக்கம், என் ஆர்டர் நான்கு நாட்களாக வரவில்லை.",
+        "என் ஆர்டர் எண் ஐந்து ஆறு ஏழு.",
+        "சரி, மிக்க நன்றி.",
+    ],
+}
+AGENT_LINES = [
+    "Sorry about that. Can you tell me your order number?",
+    "Thank you. Your order will arrive today by six in the evening.",
+    "You're welcome. Have a nice day.",
 ]
-BRIEFING = "Test call. The customer says their grocery order is four days late."
+CONVERSATION = [  # (speaker, language, sentence)
+    line
+    for said, reply in zip(CALLER_LINES[CALLER_LANGUAGE], AGENT_LINES, strict=True)
+    for line in (("caller", CALLER_LANGUAGE, said), ("agent", "en", reply))
+]
+BRIEFING = {  # Bolna writes its summary in the caller's language
+    "ta": "வாடிக்கையாளரின் மளிகை ஆர்டர் நான்கு நாட்கள் தாமதமாகிறது.",
+}.get(CALLER_LANGUAGE, "Test call. The customer says their grocery order is four days late.")
 
 
 def rms(pcm: bytes) -> float:
@@ -247,11 +274,14 @@ async def main() -> None:
     )
     print(
         f"providers: caller stt={settings.caller_stt or settings.stt}, tts={settings.tts}, "
-        f"stream_tts={settings.stream_tts}, detect_language={settings.detect_caller_language}"
+        f"stream_tts={settings.stream_tts}, detect_language={settings.detect_caller_language}, "
+        f"caller speaks {CALLER_LANGUAGE}"
     )
+
     app = create_app(settings, twilio_client=fake_twilio)
     turns = TurnLog()
     logging.getLogger("crossline.interpreter").addHandler(turns)
+    logging.getLogger("crossline.languages").addHandler(turns)  # language switches
 
     CACHE.mkdir(exist_ok=True)
     voices = [await robot_voice(text, lang) for _, lang, text in CONVERSATION]
@@ -302,7 +332,8 @@ async def main() -> None:
         if " turn: " in line or "summary" in line:
             print("  " + line)
     print("\nOutside measurement (speech end -> first translated sound on the other phone):")
-    for direction, label in (("caller", "Telugu -> English"), ("agent", "English -> Telugu")):
+    caller = {"te": "Telugu", "hi": "Hindi", "ta": "Tamil"}[CALLER_LANGUAGE]
+    for direction, label in (("caller", f"{caller} -> English"), ("agent", f"English -> {caller}")):
         gaps = [g for s, _, g in results if s == direction and g is not None]
         if gaps:
             print(
