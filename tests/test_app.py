@@ -518,3 +518,19 @@ def test_a_test_call_can_ask_to_be_recorded_without_changing_the_settings():
     )
     assert wait_for(lambda: len(placed) == 2)
     assert all(call["Record"] == ["true"] for call in placed)
+
+
+def test_a_one_phone_test_call_hears_its_own_translation_and_is_capped():
+    client, app, placed = bridge_client(admin_token="s3cret")
+    response = client.post(
+        "/bridge/start",
+        json={"caller_number": "+919811111111", "demo": True, "record": True},
+        headers={"X-Crossline-Token": "s3cret"},
+    )
+    assert response.json() == {"demo": True, "call_sid": "CAagent"}
+    assert wait_for(lambda: placed)
+    time.sleep(0.1)
+    assert len(placed) == 1 and app.state.bridges == {}  # nobody else is phoned
+    call = placed[0]
+    assert call["To"] == ["+919811111111"] and "<Parameter" not in call["Twiml"][0]
+    assert call["Record"] == ["true"] and call["TimeLimit"] == ["120"]

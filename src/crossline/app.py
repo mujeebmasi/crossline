@@ -303,10 +303,22 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         caller_number = body.get("caller_number")
         if not caller_number:
             raise HTTPException(422, "caller_number is required")
-        agent_number = body.get("agent_number") or settings.agent_number
-        bridge = new_bridge(body.get("briefing"))
         base = public_base(request)
         record = body.get("record") is True  # one test call recorded, to measure it
+        if body.get("demo") is True:
+            # One phone, no agent: the caller hears their own words in English.
+            # For measuring a direction alone; capped at 2 minutes.
+            sid = await twilio_client.create_call(
+                to=caller_number,
+                from_=settings.twilio_number,
+                twiml=stream_twiml(stream_url(base)),
+                timeout_s=settings.ring_timeout_s,
+                record=record,
+                time_limit_s=120,
+            )
+            return {"demo": True, "call_sid": sid}
+        agent_number = body.get("agent_number") or settings.agent_number
+        bridge = new_bridge(body.get("briefing"))
         in_background(place_call(bridge, "caller", caller_number, base, record))
         in_background(place_call(bridge, "agent", agent_number, base, record))
         return {"bridge_id": bridge.id}
