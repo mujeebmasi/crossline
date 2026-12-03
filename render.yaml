@@ -66,6 +66,10 @@ services:
       # Stock phrases ("How can I help you?") reuse their translation and voice.
       - key: CROSSLINE_PHRASE_CACHE
         value: "true"
+      # Approved openings ("|"-separated), made ahead so the first words are instant;
+      # long sentences match even when a name is spelled differently by speech-to-text.
+      - key: CROSSLINE_AGENT_OPENINGS
+        value: "Hello, this is Mujeeb from QuickKart support. How can I help you?|Hello, thank you for calling QuickKart customer support. How can I help you?|Hi, this is Mujeeb from QuickKart. How may I help you today?"
       # Keyterms (names speech-to-text should expect) are OFF: on background noise
       # Saaras answers with one of them. Real calls heard "Crossline." (call 12) and
       # "Quick." x3 from "QuickKart" (call 14); a with/without test showed no gain.

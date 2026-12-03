@@ -29,6 +29,7 @@ class TurnResult:
     speech: Speech | None  # None when nothing was worth translating
     timings: Timings
     detected: str | None = None  # the language the speaker used, if speech-to-text said
+    cached: bool = False  # the translation came from the phrase cache
 
 
 def _ms_since(start: float) -> float:
@@ -105,6 +106,7 @@ class ChainedPipeline:
             # Breathing or background noise: translating it would invent a sentence.
             return TurnResult("", "", None, Timings(stt_ms, 0.0, 0.0), detected)
 
+        cached = False
         if heard == self.target:
             # The speech-to-text step already produced the target language
             # (for example Saaras translate mode), so skip a whole round trip.
@@ -112,6 +114,8 @@ class ChainedPipeline:
         else:
             start = time.perf_counter()
             source = heard if heard and heard != "auto" else self.source  # what was said
+            has = getattr(self.translator, "has", None)
+            cached = bool(has and has(text, source, self.target))
             translated = await self.translator.translate(
                 text, source, self.target, context=list(self._context)
             )
@@ -119,7 +123,9 @@ class ChainedPipeline:
 
         if remember:
             self.remember(translated)
-        return TurnResult(text, translated, None, Timings(stt_ms, translate_ms, 0.0), detected)
+        return TurnResult(
+            text, translated, None, Timings(stt_ms, translate_ms, 0.0), detected, cached
+        )
 
     def remember(self, translated: str) -> None:
         """Add a used translation to the context for the next turns."""

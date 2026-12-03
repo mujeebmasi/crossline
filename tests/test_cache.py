@@ -121,3 +121,43 @@ async def test_contractions_are_the_same_phrase():
     await translator.translate("I'm checking it.", "en", "te")
     await translator.translate("I am checking it", "en", "te")
     assert inner.calls == 2
+
+
+# Approved openings (senior review): free-form greetings miss the cache, so agents
+# pick one of a few fixed openings, made ahead. Speech-to-text spells them a little
+# differently ("Mujib from Quick Card"), so long ones match when close enough.
+OPENING = "Hello, this is Mujeeb from QuickKart support."
+
+
+async def opening_translator():
+    cache, inner = PhraseCache(), CountingTranslator()
+    translator = CachedTranslator(inner, cache, anchors=[OPENING, "How can I help you?"])
+    await translator.translate(OPENING, "en", "te")
+    await translator.translate("How can I help you?", "en", "te")
+    return translator, inner
+
+
+async def test_an_approved_opening_matches_despite_speech_to_text_spelling():
+    translator, inner = await opening_translator()
+    heard = "Hello, this is Mujib from Quick Card support."
+    assert translator.has(heard, "en", "te")
+    assert await translator.translate(heard, "en", "te") == f"<te:{OPENING}>"
+    assert inner.calls == 2
+
+
+async def test_a_short_phrase_never_matches_loosely():
+    translator, inner = await opening_translator()
+    await translator.translate("Who can help you?", "en", "te")  # 0.89 alike, other meaning
+    assert inner.calls == 3
+
+
+async def test_a_question_never_matches_a_statement():
+    translator, inner = await opening_translator()
+    await translator.translate("Hello, is this Mujeeb from QuickKart support?", "en", "te")
+    assert inner.calls == 3
+
+
+async def test_a_different_sentence_is_translated_for_itself():
+    translator, inner = await opening_translator()
+    await translator.translate("Hello, this is Mujeeb from the billing team.", "en", "te")
+    assert inner.calls == 3

@@ -61,6 +61,7 @@ class TurnRecord:
     voice_ms: float = 0.0  # the whole voice, start to last piece (= tts when not streamed)
     early_start: bool = False  # understood from an early-start hint
     head_start_ms: float = 0.0  # understanding began this long before the turn was detected
+    cached: bool = False  # a stock phrase: translation and voice came from the phrase cache
 
     @property
     def speech_end_to_audio_ms(self) -> float:
@@ -91,11 +92,14 @@ def summarize(records: list[TurnRecord], failed: int = 0) -> dict[str, dict[str,
     """p50 and p90 of every stage over a call's turns (None if there were none).
 
     Turns said on hold are counted but kept out of the stats: their wait is
-    the agent's phone ringing, not translation.
+    the agent's phone ringing, not translation. Cached phrases are too, and get
+    their own p50: a 50 ms cache hit would drag the median down while the
+    pipeline hasn't moved (senior review).
     """
     if not records:
         return None
-    live = [r for r in records if not r.held] or records
+    hits = [r for r in records if r.cached and not r.held]
+    live = [r for r in records if not r.held and not r.cached] or records
     stages = {
         "speech_end_to_audio": [r.speech_end_to_audio_ms for r in live],
         "endpoint": [r.endpoint_ms for r in live],
@@ -109,6 +113,11 @@ def summarize(records: list[TurnRecord], failed: int = 0) -> dict[str, dict[str,
     }
     held = sum(r.held for r in records)
     summary["turns"] = {"count": len(records), "held": held, "failed": failed}
+    if hits:
+        summary["cached"] = {
+            "count": len(hits),
+            "p50": _percentile([r.speech_end_to_audio_ms for r in hits], 0.5),
+        }
     first = next((r for r in records if r.first_turn and not r.held), None)
     if first is not None:
         summary["first_turn"] = {"speech_end_to_audio": first.speech_end_to_audio_ms}
@@ -128,7 +137,14 @@ def format_summary(name: str, summary: dict[str, dict[str, float]]) -> str:
         f"{name} summary: {turns['count']} turns{extra} | p50/p90 ms: "
         f"speech end -> audio {span('speech_end_to_audio')} | endpoint {span('endpoint')}, "
         f"queue {span('queue')}, stt {span('stt')}, translate {span('translate')}, "
-        f"tts {span('tts')}" + (f" | first turn {first:.0f} ms" if first is not None else "")
+        f"tts {span('tts')}"
+        + (f" | first turn {first:.0f} ms" if first is not None else "")
+        + (
+            f" | cached phrases {summary['cached']['count']}"
+            f" (p50 {summary['cached']['p50']:.0f} ms)"
+            if "cached" in summary
+            else ""
+        )
     )
 
 
@@ -283,6 +299,13 @@ class Interpreter:
             return  # half a clause, held for the next piece
         if self.on_understood is not None:
             self.on_understood(result, turn)
+        # A stock phrase whose translation and voice both come from the phrase cache.
+        voice_cached = getattr(self.pipeline.tts, "has", None)
+        cached = bool(
+            result.cached
+            and voice_cached
+            and voice_cached(result.translated_text, self.pipeline.target, self.stream_voice)
+        )
         waited_s = 0.0
         if result.translated_text:
             waited_s = await self.output.wait_until_listener_quiet(self.listener_wait_s)
@@ -314,6 +337,7 @@ class Interpreter:
             held=held,
             voice_ms=voice_ms,
             early_start=early is not None and early.hint,
+            cached=cached,
             head_start_ms=max(0.0, head_start_ms),
         )
         self.records.append(record)
@@ -335,7 +359,8 @@ class Interpreter:
             record.timings.tts_ms,
             first_audio_ms - queue_ms - record.timings.tts_ms - left_ms,
             (f" | early start {record.head_start_ms:.0f} ms ahead" if record.early_start else "")
-            + (" | heard while queued" if early is not None and not early.hint else ""),
+            + (" | heard while queued" if early is not None and not early.hint else "")
+            + (" | cached phrase" if cached else ""),
             (f" | voice streamed, whole {voice_ms:.0f} ms" if self.stream_voice else "")
             + (" | first turn" if record.first_turn else "")
             + (" | said on hold" if held else ""),

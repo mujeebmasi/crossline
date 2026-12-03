@@ -11,6 +11,7 @@ import logging
 import re
 from collections import OrderedDict
 from collections.abc import AsyncIterator
+from difflib import SequenceMatcher
 
 from crossline.providers.base import ProviderError, Speech, TextToSpeech, Translator
 
@@ -87,15 +88,51 @@ class PhraseCache:
                 return
 
 
+# Loose matching is only for long approved sentences: short ones that look alike can
+# mean something else ("Who can help you?" is 0.89 like "How can I help you?").
+LOOSE_MIN_WORDS = 6
+LOOSE_MIN_RATIO = 0.85  # "Mujib from Quick Card support" vs "Mujeeb from QuickKart": 0.91
+
+
+def split_sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.?!])\s+", text.strip()) if s.strip()]
+
+
 class CachedTranslator(Translator):
-    def __init__(self, inner: Translator, cache: PhraseCache) -> None:
+    def __init__(self, inner: Translator, cache: PhraseCache, anchors: list[str] = ()) -> None:
+        """`anchors`: approved sentences (e.g. openings) that match loosely, since
+        speech-to-text spells names its own way."""
         self.inner, self.cache = inner, cache
+        self.anchors = list(anchors)
 
     async def warm(self) -> None:
         await self.inner.warm()
 
-    async def translate(self, text, source, target, context=None) -> str:
+    def _key(self, text: str, source: str, target: str) -> tuple:
+        """The cache key for `text`: its own, or a close approved sentence's."""
         key = ("translation", source, target, phrase_key(text))
+        if self.cache.get(key) is not None:
+            return key
+        heard = phrase_key(text)
+        best, best_ratio = key, LOOSE_MIN_RATIO
+        for anchor in self.anchors:
+            near = phrase_key(anchor)
+            words = len(near.split())
+            if words < LOOSE_MIN_WORDS or near.endswith("?") != heard.endswith("?"):
+                continue
+            if abs(words - len(heard.split())) > 2:
+                continue
+            candidate = ("translation", source, target, near)
+            ratio = SequenceMatcher(None, near, heard).ratio()
+            if ratio >= best_ratio and self.cache.get(candidate) is not None:
+                best, best_ratio = candidate, ratio
+        return best
+
+    def has(self, text: str, source: str, target: str) -> bool:
+        return self.cache.get(self._key(text, source, target)) is not None
+
+    async def translate(self, text, source, target, context=None) -> str:
+        key = self._key(text, source, target)
         cached = self.cache.get(key)
         if cached is not None:
             return cached
@@ -111,6 +148,10 @@ class CachedTextToSpeech(TextToSpeech):
 
     async def warm(self) -> None:
         await self.inner.warm()
+
+    def has(self, text: str, language: str, streamed: bool = True) -> bool:
+        kind = "voice" if streamed else "speech"
+        return self.cache.get((kind, self.name, language, text)) is not None
 
     async def synthesize(self, text: str, language: str) -> Speech:
         key = ("speech", self.name, language, text)

@@ -52,6 +52,7 @@ from crossline.providers.cache import (
     CachedTextToSpeech,
     CachedTranslator,
     PhraseCache,
+    split_sentences,
 )
 from crossline.providers.hedge import HedgedTranslator
 from crossline.providers.registry import create
@@ -69,6 +70,17 @@ load_dotenv()
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("crossline.app")
+
+
+def agent_phrases(settings: Settings) -> tuple[list[str], list[str]]:
+    """(approved opening sentences, everything to make ahead: openings first)."""
+    openings = [
+        sentence
+        for opening in (settings.agent_openings or "").split("|")
+        for sentence in split_sentences(opening)
+    ]
+    ahead = list(dict.fromkeys(openings + COMMON_AGENT_PHRASES))
+    return openings, ahead
 
 
 def build_pipeline(
@@ -92,7 +104,9 @@ def build_pipeline(
         translator = HedgedTranslator(translator, after_s=settings.translate_hedge_ms / 1000)
     tts = create("tts", settings.tts, **tts_options)
     if cache is not None:
-        translator, tts = CachedTranslator(translator, cache), CachedTextToSpeech(tts, cache)
+        openings, _ = agent_phrases(settings)
+        translator = CachedTranslator(translator, cache, anchors=openings)
+        tts = CachedTextToSpeech(tts, cache)
     return ChainedPipeline(
         create("stt", stt_name, **hints),
         translator,
@@ -153,7 +167,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
     phrases = PhraseCache() if settings.phrase_cache else None
 
     async def prepare_replies(pipeline: ChainedPipeline) -> None:
-        await phrases.prepare(pipeline, COMMON_AGENT_PHRASES)
+        await phrases.prepare(pipeline, agent_phrases(settings)[1])
 
     if twilio_client is None and settings.bridge_mode:
         twilio_client = TwilioClient(settings.twilio_account_sid, settings.twilio_auth_token)

@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     # you?"), shared by all calls on this server; common ones are made ahead when a
     # call connects (about Rs 1 per language each time the server starts).
     phrase_cache: bool = False
+    # Approved openings, separated by "|": agents pick one, and it is made ahead and
+    # matched even when speech-to-text spells a name differently (senior review:
+    # free-form greetings miss the cache, and they're where the caller's clock starts).
+    agent_openings: str | None = None
     # Ask Twilio to record the calls Crossline places, one channel per direction
     # (what the person said / what they heard): for measuring delays. Costs a little.
     record_calls: bool = False

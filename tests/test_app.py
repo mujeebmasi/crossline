@@ -603,3 +603,19 @@ def test_the_agents_replies_use_the_shared_phrase_cache_when_on():
     (bridge,) = app.state.bridges.values()
     assert not isinstance(bridge.agent_to_caller.translator, CachedTranslator)
     assert bridge.prepare is None
+
+
+def test_approved_openings_are_prepared_sentence_by_sentence_and_matched_loosely():
+    from crossline.app import agent_phrases
+
+    settings = Settings(
+        _env_file=None,
+        agent_openings="Hello, this is Mujeeb from QuickKart support. How can I help you?",
+    )
+    openings, common = agent_phrases(settings)
+    assert openings == ["Hello, this is Mujeeb from QuickKart support.", "How can I help you?"]
+    assert openings[0] in common and common.index(openings[0]) == 0  # made first
+    client, app, _ = bridge_client(phrase_cache=True, agent_openings=settings.agent_openings)
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge,) = app.state.bridges.values()
+    assert bridge.agent_to_caller.translator.anchors == openings

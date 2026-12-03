@@ -372,3 +372,40 @@ async def test_a_listener_who_keeps_talking_does_not_hold_the_translation_foreve
     await asyncio.wait_for(interpreter.drain(), 2)
     assert "media" in sent
     await interpreter.close()
+
+
+# Senior review: "log cache hits separately ... report cached and uncached p50 side
+# by side", or a 50 ms cached phrase drags the median down while the pipeline hasn't
+# moved.
+def test_cached_phrases_are_kept_out_of_the_pipeline_numbers_and_shown_beside_them():
+    from dataclasses import replace
+
+    from crossline.interpreter import format_summary
+
+    cached = [replace(record(40), cached=True), replace(record(60), cached=True)]
+    summary = summarize([record(1000), record(1200), record(1400), *cached])
+    assert summary["speech_end_to_audio"] == {"p50": 1200, "p90": 1400}
+    assert summary["cached"] == {"count": 2, "p50": 40}
+    assert "cached phrases 2 (p50 40 ms)" in format_summary("x", summary)
+
+
+async def test_a_phrase_heard_again_is_recorded_as_cached(caplog):
+    from crossline.providers.cache import CachedTextToSpeech, CachedTranslator, PhraseCache
+
+    caplog.set_level(logging.INFO, logger="crossline.interpreter")
+    cache = PhraseCache()
+    cached_pipeline = ChainedPipeline(
+        FakeSpeechToText("thank you"),
+        CachedTranslator(FakeTranslator(), cache),
+        CachedTextToSpeech(FakeTextToSpeech(), cache),
+        "en",
+        "te",
+    )
+    interpreter = Interpreter(cached_pipeline, output=await new_output_leg(), stream_voice=True)
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    await interpreter.on_turn(turn())
+    await interpreter.drain()
+    assert [r.cached for r in interpreter.records] == [False, True]
+    assert sum("cached phrase" in r.message for r in caplog.records) == 1
+    await interpreter.close()
