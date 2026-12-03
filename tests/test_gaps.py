@@ -53,10 +53,16 @@ def test_int16_samples_work_too():
 def test_the_gap_runs_from_the_end_of_the_sentence_to_the_first_sound_of_the_reply():
     gaps = reply_gaps(spoke=[(0.0, 2.0), (2.8, 4.0), (9.0, 10.0)], heard=[(5.1, 7.0), (11.5, 12)])
     assert gaps == [
-        Gap(spoke_from=0.0, spoke_to=4.0, heard_at=5.1),
-        Gap(spoke_from=9.0, spoke_to=10.0, heard_at=11.5),
+        Gap(spoke_from=0.0, spoke_to=4.0, heard_at=5.1, heard_until=7.0, answered_at=9.0),
+        Gap(spoke_from=9.0, spoke_to=10.0, heard_at=11.5, heard_until=12, answered_at=None),
     ]
     assert [round(g.seconds, 2) for g in gaps] == [1.1, 1.5]
+
+
+def test_the_reply_runs_until_the_person_speaks_again_and_says_how_fast_they_answered():
+    [gap] = reply_gaps(spoke=[(0.0, 2.0), (8.0, 9.0)], heard=[(3.0, 4.5), (4.9, 7.2)])
+    assert (gap.heard_at, gap.heard_until, gap.answered_at) == (3.0, 7.2, 8.0)
+    assert round(gap.reply_seconds, 2) == 4.2 and round(gap.answer_seconds, 2) == 0.8
 
 
 def test_a_reply_that_starts_while_still_speaking_is_not_a_gap():
@@ -65,7 +71,9 @@ def test_a_reply_that_starts_while_still_speaking_is_not_a_gap():
 
 def test_a_sentence_with_no_reply_before_the_next_one_joins_it():
     gaps = reply_gaps(spoke=[(0.0, 1.0), (6.0, 7.0)], heard=[(8.0, 9.0)])
-    assert gaps == [Gap(spoke_from=0.0, spoke_to=7.0, heard_at=8.0)]
+    assert gaps == [
+        Gap(spoke_from=0.0, spoke_to=7.0, heard_at=8.0, heard_until=9.0, answered_at=None)
+    ]
 
 
 def test_nothing_heard_after_the_last_sentence_is_no_gap():

@@ -22,10 +22,22 @@ class Gap:
     spoke_from: float  # the turn (one or more sentences) started, seconds into the call
     spoke_to: float  # ...and ended
     heard_at: float  # the first sound of the reply
+    heard_until: float  # the last sound of the reply, before they spoke again
+    answered_at: float | None  # when they spoke again (None: they didn't)
 
     @property
     def seconds(self) -> float:
+        """The silence: from the end of their turn to the first sound of the reply."""
         return self.heard_at - self.spoke_to
+
+    @property
+    def reply_seconds(self) -> float:
+        return self.heard_until - self.heard_at
+
+    @property
+    def answer_seconds(self) -> float | None:
+        """From the end of the reply to their next turn: how fast they answered."""
+        return None if self.answered_at is None else self.answered_at - self.heard_until
 
 
 def speech_segments(
@@ -67,23 +79,21 @@ def reply_gaps(spoke: list[tuple[float, float]], heard: list[tuple[float, float]
     """Pair each turn with the reply that follows it. Sentences said one after
     another with nothing heard in between are one turn; a reply that starts
     before the turn ends (talking over each other) is not a gap."""
-    gaps: list[Gap] = []
-    turn: tuple[float, float] | None = None
-    heard_starts = sorted(start for start, _ in heard)
+    heard = sorted(heard)
+    turns: list[tuple[float, float]] = []
     for start, end in sorted(spoke):
-        if turn and not any(turn[1] < h < start for h in heard_starts):
-            turn = (turn[0], end)  # nothing came back yet: still the same turn
+        if turns and not any(turns[-1][1] < h < start for h, _ in heard):
+            turns[-1] = (turns[-1][0], end)  # nothing came back yet: still the same turn
         else:
-            if turn:
-                gaps += _reply(turn, heard_starts)
-            turn = (start, end)
-    if turn:
-        gaps += _reply(turn, heard_starts)
+            turns.append((start, end))
+    gaps = []
+    for i, (start, end) in enumerate(turns):
+        if any(start < h <= end for h, _ in heard):
+            continue  # the reply began while they were still talking
+        following = turns[i + 1][0] if i + 1 < len(turns) else None
+        reply = [
+            (h, until) for h, until in heard if h > end and (following is None or h < following)
+        ]
+        if reply:
+            gaps.append(Gap(start, end, reply[0][0], max(u for _, u in reply), following))
     return gaps
-
-
-def _reply(turn: tuple[float, float], heard_starts: list[float]) -> list[Gap]:
-    if any(turn[0] < h <= turn[1] for h in heard_starts):
-        return []  # the reply began while they were still talking
-    after = [h for h in heard_starts if h > turn[1]]
-    return [Gap(turn[0], turn[1], after[0])] if after else []

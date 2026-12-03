@@ -2,11 +2,18 @@
 how long until the person hears the reply.
 
 The call must have been placed with recording on (CROSSLINE_RECORD_CALLS=true,
-or record=True). Channel 1 is what the person on that leg said, channel 2 what
-they heard (checked on call 11). In "call me" mode that's the translation of
-their own sentence, so the gap is Crossline plus Twilio's network both ways; on a
-two-person call it's the whole round trip (translation, the other person
-thinking and answering, translation back).
+or "record": true in POST /bridge/start). Channel 1 is what the person on that
+leg said, channel 2 what they heard (checked on call 11).
+
+Columns: "silence" is from the end of their turn to the first sound of the reply;
+"reply" is how long the reply played; "answered after" is from the end of the
+reply to their next turn.
+
+On a two-person call the silence is the whole round trip: translation, the other
+person hearing it, answering and speaking, and translation back. Run it on both
+legs: the other leg's "reply" (the translation they heard), "answered after" and
+"talked" are the people's share of this leg's silence; the rest is Crossline and
+the network.
 
 Run from the repo root:
   uv run python scripts/measure_call.py CA0123...         (downloads the recording)
@@ -89,12 +96,17 @@ def main() -> None:
     gaps = reply_gaps(spoke, heard)
 
     print(f"\nSpoke {len(spoke)} stretches, heard {len(heard)}; {len(gaps)} turns with a reply.\n")
-    print(f"{'#':>3}  {'spoke':<17} {'talked':>6}  {'heard at':>8}  {'silence':>7}")
+    print(
+        f"{'#':>3}  {'spoke':<17} {'talked':>6}  {'heard at':>8}  {'silence':>7}  "
+        f"{'reply':>6}  {'answered after':>14}"
+    )
     for n, gap in enumerate(gaps, 1):
         span = f"{clock(gap.spoke_from)}-{clock(gap.spoke_to)}"
+        answer = "-" if gap.answer_seconds is None else f"{gap.answer_seconds:.1f}s"
         print(
             f"{n:>3}  {span:<17} {gap.spoke_to - gap.spoke_from:>5.1f}s  "
-            f"{clock(gap.heard_at):>8}  {gap.seconds:>6.2f}s"
+            f"{clock(gap.heard_at):>8}  {gap.seconds:>6.2f}s  {gap.reply_seconds:>5.1f}s  "
+            f"{answer:>14}"
         )
     if gaps:
         waits = sorted(g.seconds for g in gaps)

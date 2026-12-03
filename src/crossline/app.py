@@ -195,7 +195,9 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         app.state.bridges[bridge_id] = bridge
         return bridge
 
-    async def place_call(bridge: Bridge, role: str, number: str, base: str) -> None:
+    async def place_call(
+        bridge: Bridge, role: str, number: str, base: str, record: bool = False
+    ) -> None:
         try:
             sid = await twilio_client.create_call(
                 to=number,
@@ -203,7 +205,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                 twiml=stream_twiml(stream_url(base), {"bridge": bridge.id, "role": role}),
                 status_callback=f"{base}/twilio/call-status?bridge={bridge.id}&role={role}",
                 timeout_s=settings.ring_timeout_s,
-                record=settings.record_calls,
+                record=record or settings.record_calls,
             )
         except Exception as exc:  # noqa: BLE001  (logged; the other side is told)
             log.warning("bridge %s: couldn't call the %s: %s", bridge.id, role, exc)
@@ -304,8 +306,9 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         agent_number = body.get("agent_number") or settings.agent_number
         bridge = new_bridge(body.get("briefing"))
         base = public_base(request)
-        in_background(place_call(bridge, "caller", caller_number, base))
-        in_background(place_call(bridge, "agent", agent_number, base))
+        record = body.get("record") is True  # one test call recorded, to measure it
+        in_background(place_call(bridge, "caller", caller_number, base, record))
+        in_background(place_call(bridge, "agent", agent_number, base, record))
         return {"bridge_id": bridge.id}
 
     @app.websocket("/twilio/stream")

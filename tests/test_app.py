@@ -507,3 +507,14 @@ def test_calls_are_recorded_on_two_channels_only_when_asked():
     client.post("/twilio/voice", data={"From": "+911234"})
     assert wait_for(lambda: placed)
     assert placed[0]["Record"] == ["true"] and placed[0]["RecordingChannels"] == ["dual"]
+
+
+def test_a_test_call_can_ask_to_be_recorded_without_changing_the_settings():
+    client, _, placed = bridge_client(admin_token="s3cret")
+    client.post(
+        "/bridge/start",
+        json={"caller_number": "+919811111111", "record": True},
+        headers={"X-Crossline-Token": "s3cret"},
+    )
+    assert wait_for(lambda: len(placed) == 2)
+    assert all(call["Record"] == ["true"] for call in placed)
