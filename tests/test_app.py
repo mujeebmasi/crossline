@@ -19,8 +19,19 @@ def client(**settings) -> TestClient:
     return TestClient(create_app(Settings(_env_file=None, **settings)))
 
 
-def test_health():
-    assert client().get("/health").json() == {"status": "ok", "bridge_mode": False}
+def test_health(monkeypatch):
+    monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)
+    assert client().get("/health").json() == {
+        "status": "ok",
+        "bridge_mode": False,
+        "version": "dev",
+    }
+
+
+def test_health_says_which_commit_is_running(monkeypatch):
+    # Render sets RENDER_GIT_COMMIT: so a test call never hits an old build by accident.
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "00c75f2abcdef1234567")
+    assert client().get("/health").json()["version"] == "00c75f2"
 
 
 def test_voice_webhook_returns_twiml_with_the_stream_url():

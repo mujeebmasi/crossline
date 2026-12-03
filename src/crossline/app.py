@@ -24,6 +24,7 @@ Run locally:  uv run uvicorn crossline.app:app --port 8000
 import asyncio
 import hmac
 import logging
+import os
 import uuid
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
@@ -218,7 +219,10 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
 
     @app.get("/health")
     async def health() -> dict:
-        return {"status": "ok", "bridge_mode": settings.bridge_mode}
+        # The running commit (Render sets RENDER_GIT_COMMIT), so a test call can
+        # check it reaches the build it means to test.
+        version = os.environ.get("RENDER_GIT_COMMIT", "")[:7] or "dev"
+        return {"status": "ok", "bridge_mode": settings.bridge_mode, "version": version}
 
     @app.post("/bolna/pre-transfer")
     async def pre_transfer(request: Request) -> dict:
