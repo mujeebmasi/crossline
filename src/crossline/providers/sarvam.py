@@ -233,7 +233,27 @@ class SarvamFlashTextToSpeech(SarvamTextToSpeech):
     """Bulbul v4 Flash: faster first audio and a third cheaper than v3 (Sarvam's
     figures). Its voices have their own names; v3 names like "shubh" don't work."""
 
-    voices = {"te": "kavitha_te_conversation"}  # other languages: Sarvam's default voice
+    # One voice per caller language, from Sarvam's v4 Flash list (conversation or
+    # customer-care styles where there is one). English: Sarvam's default voice.
+    voices = {
+        "te": "kavitha_te_conversation",
+        "hi": "ritu_hi_customer",
+        "ta": "aravind_ta_ads",
+        "kn": "chaitra_kn_narration",
+        "mr": "ishita_mr_conversational",
+        "gu": "bhavik_gu_conversation",
+        "bn": "arnab_bn_conversation",
+        "pa": "anand_pa_customer",
+    }
+    # v4 Flash has no voices for these yet: they are spoken by Bulbul v3.
+    v3_languages = {"ml", "od"}
 
     def __init__(self, model: str = "bulbul:v4-flash", **settings):
         super().__init__(model=model, **settings)
+
+    def _payload(self, text: str, language: str, sample_rate: int) -> dict:
+        payload = super()._payload(text, language, sample_rate)
+        if language in self.v3_languages:
+            payload["model"] = "bulbul:v3"
+            payload.pop("speaker", None)
+        return payload

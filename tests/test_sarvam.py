@@ -173,3 +173,27 @@ async def test_transcribe_mode_reports_the_language_it_heard_or_none():
         b"\x01\x00" * 1600, 16000, "en"
     )
     assert result.detected is None
+
+
+async def test_each_caller_language_has_its_own_v4_flash_voice():
+    transport, seen = _mock(lambda r: httpx.Response(200, content=b"\x7f" * 160))
+    tts = create("tts", "sarvam-flash", api_key="k", transport=transport)
+    for language in ("hi", "ta", "kn", "mr", "gu", "bn", "pa", "te"):
+        _ = [p async for p in tts.stream("x", language)]
+    speakers = [json.loads(r.content)["speaker"] for r in seen]
+    assert all(
+        s.split("_")[1] == lang
+        for s, lang in zip(speakers, ("hi", "ta", "kn", "mr", "gu", "bn", "pa", "te"), strict=True)
+    )
+    assert {json.loads(r.content)["model"] for r in seen} == {"bulbul:v4-flash"}
+
+
+async def test_malayalam_and_odia_fall_back_to_bulbul_v3():
+    transport, seen = _mock(lambda r: httpx.Response(200, content=b"\x7f" * 160))
+    tts = create("tts", "sarvam-flash", api_key="k", transport=transport)
+    for language in ("ml", "od"):
+        _ = [p async for p in tts.stream("x", language)]
+    for request, code in zip(seen, ("ml-IN", "od-IN"), strict=True):
+        sent = json.loads(request.content)
+        assert sent["model"] == "bulbul:v3" and "speaker" not in sent
+        assert sent["language_code"] == code
