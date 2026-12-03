@@ -70,8 +70,15 @@ def build_pipeline(
     stt: str | None = None,
     stt_language: str | None = None,
 ):
+    stt_name = stt or settings.stt
+    # Name hints only for providers that take them (Sarvam's).
+    hints = (
+        {"keyterms": settings.keyterms}
+        if settings.keyterms and stt_name.startswith("sarvam")
+        else {}
+    )
     return ChainedPipeline(
-        create("stt", stt or settings.stt),
+        create("stt", stt_name, **hints),
         create("translator", settings.translator),
         create("tts", settings.tts),
         source=source,

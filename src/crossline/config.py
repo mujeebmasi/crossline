@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     twilio_api_key_sid: str | None = None  # "SK..."
     twilio_api_key_secret: str | None = None
     caller_stt: str | None = None  # optional override for the caller -> agent direction
+    # Words speech-to-text should expect, comma-separated: brand, product and
+    # place names, e.g. "QuickKart,Bolna" (Sarvam's keyterms; up to 50).
+    stt_keyterms: str | None = None
+
+    @property
+    def keyterms(self) -> list[str]:
+        return [t.strip() for t in (self.stt_keyterms or "").split(",") if t.strip()]
+
     # Follow the caller: speech-to-text detects their language, each call starts
     # in the language of Bolna's summary and switches when the caller speaks
     # another Indian language. Off: the caller is always spoken to in source_language.

@@ -440,3 +440,23 @@ def test_call_status_must_be_signed_too_with_its_query_string():
 
 def test_without_an_auth_token_there_is_nothing_to_check_against():
     assert client().post("/twilio/voice", data={"From": "+91"}).status_code == 200
+
+
+def test_name_hints_reach_sarvam_speech_to_text():
+    from crossline.app import build_pipeline, caller_pipeline
+
+    settings = Settings(
+        _env_file=None,
+        stt="sarvam",
+        caller_stt="sarvam-translate",
+        stt_keyterms="QuickKart, Bolna ,",
+    )
+    assert caller_pipeline(settings).stt.keyterms == ["QuickKart", "Bolna"]
+    assert build_pipeline(settings, "en", "te").stt.keyterms == ["QuickKart", "Bolna"]
+
+
+def test_name_hints_are_left_out_for_providers_without_them():
+    from crossline.app import caller_pipeline
+
+    settings = Settings(_env_file=None, stt_keyterms="QuickKart")  # fake speech-to-text
+    assert caller_pipeline(settings) is not None

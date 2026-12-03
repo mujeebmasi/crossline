@@ -38,6 +38,9 @@ services:
         value: en
       - key: CROSSLINE_DETECT_CALLER_LANGUAGE
         value: "true"
+      # Names speech-to-text should expect (brands, products), comma-separated.
+      - key: CROSSLINE_STT_KEYTERMS
+        value: QuickKart,Bolna,Crossline
       # Secrets and personal numbers: entered in Render's dashboard.
       - key: SARVAM_API_KEY
         sync: false
