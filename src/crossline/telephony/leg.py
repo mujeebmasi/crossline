@@ -74,6 +74,12 @@ class PhoneLeg:
         # Sees every 20 ms of this person's audio (8 kHz, after the echo guard) and the
         # turn detector's events for it, before the turn handler does.
         self.audio_tap: Callable[[bytes, list], Awaitable[None]] | None = None
+        # Told when this person really starts talking (0.3 s of speech, not a blip),
+        # e.g. to drop the rest of a reply they're talking over.
+        self.on_interrupt: Callable[[], Awaitable[None]] | None = None
+        # Half duplex: the mic is closed while our audio plays and reopened the moment
+        # it ends (no barge-in). Off: talking stops our audio after 0.3 s.
+        self.half_duplex = False
         # A streamed reply: open while accepting pieces; streaming once audio has gone
         # out (only then is there something to interrupt or guard against).
         self._stream_open = False
@@ -181,6 +187,9 @@ class PhoneLeg:
     def _guard_echo(self, pcm8k: bytes) -> bytes:
         """While our audio plays (or just finished), quiet sound is our own echo."""
         frame_ms = len(pcm8k) / 2 / twilio.SAMPLE_RATE * 1000
+        if self.half_duplex and self.playing:
+            self.echo_blocked_ms += frame_ms
+            return bytes(len(pcm8k))  # the mic is closed while the translation plays
         if not self.playing:
             if self._echo_tail_left_ms <= 0:
                 return pcm8k
@@ -205,6 +214,8 @@ class PhoneLeg:
                 if self.playing and self.interruptible:
                     await self.clear()
                     self.barge_ins += 1
+                if self.on_interrupt is not None and self.interruptible:
+                    await self.on_interrupt()
             elif isinstance(event, SpeechStarted):
                 if self._on_turn:
                     await self._on_turn(event)  # e.g. to warm connections early

@@ -189,3 +189,86 @@ async def test_a_piece_the_stream_did_not_hear_is_transcribed_as_before():
     await agent.drain()
     assert translator.inputs == ["How much did you pay?"]
     await agent.close()
+
+
+# Senior review, round 4: "at 1.8 s the caller starts talking before the translation
+# has finished playing. If nothing cancels, they hear the answer to their last
+# sentence while their new one gets translated on top of it."
+class Gate(Recording):
+    """A translator that waits until let through, to keep work in flight."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.open = asyncio.Event()
+
+    async def translate(self, text, source, target, context=None) -> str:
+        await self.open.wait()
+        return await super().translate(text, source, target, context)
+
+
+async def guarded(texts, translator):
+    pipeline = ChainedPipeline(Scripted(texts), translator, FakeTextToSpeech(), "en", "te")
+    leg, sent = await leg_and_sent()
+    return Interpreter(pipeline, output=leg, clause_guard=True), sent
+
+
+async def test_the_caller_talking_over_a_reply_cancels_its_pending_pieces():
+    gate = Gate()
+    agent, sent = await guarded(["Thank you.", "Your order comes today."], gate)
+    await agent.on_turn(phrase())
+    await agent.on_turn(phrase())
+    await asyncio.sleep(0.05)  # the first piece is being translated, the second waits
+    await agent.interrupted()
+    gate.open.set()
+    await agent.drain()
+    assert "media" not in sent  # neither piece reaches the caller late
+    assert agent.overlaps == 1
+    await agent.close()
+
+
+async def test_a_half_clause_on_hold_is_dropped_too():
+    agent, sent = await guarded(["Your order will arrive by six"], Recording())
+    await agent.on_turn(phrase())
+    await agent.drain()  # held: no end punctuation
+    await agent.interrupted()
+    await agent.on_turn(TurnDone(at_ms=3000))
+    await agent.drain()
+    assert "media" not in sent and agent.overlaps == 1
+    await agent.close()
+
+
+async def test_talking_when_nothing_is_pending_is_not_an_overlap():
+    agent, _ = await guarded(["Thank you."], Recording())
+    await agent.on_turn(phrase())
+    await agent.drain()
+    for name in list(agent.output._pending_marks):  # Twilio: it has finished playing
+        await agent.output.handle(json.dumps({"event": "mark", "mark": {"name": name}}))
+    await agent.interrupted()
+    assert agent.overlaps == 0
+    await agent.close()
+
+
+async def test_pieces_said_after_the_interruption_are_translated_as_usual():
+    translator = Recording()
+    agent, sent = await guarded(["Sorry, let me repeat."], translator)
+    await agent.interrupted()  # nothing pending
+    await agent.on_turn(phrase())
+    await agent.drain()
+    assert translator.inputs == ["Sorry, let me repeat."] and "media" in sent
+    await agent.close()
+
+
+async def test_overlaps_are_in_the_call_summary(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="crossline.interpreter")
+    gate = Gate()
+    agent, _ = await guarded(["Thank you.", "Your order comes today."], gate)
+    await agent.on_turn(phrase())
+    await agent.on_turn(phrase())
+    await asyncio.sleep(0.05)
+    await agent.interrupted()
+    gate.open.set()
+    await agent.drain()
+    await agent.close()
+    assert any("talked over" in r.message for r in caplog.records)

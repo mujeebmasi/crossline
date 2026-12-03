@@ -15,7 +15,7 @@ Costs Sarvam only: about Rs 0.5 per sentence, plus the robots' voices the first 
 Run from the repo root:  uv run python scripts/robot_call.py
 The agent's replies clause by clause: add --clauses; streamed speech-to-text:
 --streaming. Pauses as short as a person's (250 ms, not the robot voice's 500+
-ms): add --fluent. It runs with
+ms): add --fluent. A caller who talks 0.6 s into each reply: --talk-over. It runs with
 render.yaml's settings (the server's), not the laptop's .env.
 Free check of the robots themselves (fake providers, tones instead of voices):
                          uv run python scripts/robot_call.py --fake
@@ -364,6 +364,10 @@ async def main() -> None:
             after = f"{gap:.0f} ms after the last" if gap >= 0 else f"{-gap:.0f} ms BEFORE the last"
             heard = f"{from_start:.0f} ms after the first word, {after}"
         print(f"{speaker:>6} said: {text}\n        other side heard it {heard}")
+        if "--talk-over" in sys.argv and speaker == "agent" and heard_at is not None:
+            # An impatient caller: talks 0.6 s into the reply (the rest must be dropped).
+            await asyncio.sleep(max(0.0, heard_at + 0.6 - time.perf_counter()))
+            continue
         # The whole reply first: with early sentences, a gap mid-reply isn't its end.
         await asyncio.sleep(2.0)
         await listener.wait_quiet(1.2)

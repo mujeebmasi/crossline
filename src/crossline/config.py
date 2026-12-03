@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # are translated before they stop, and each piece's text comes ~100 ms after it
     # ends (REST: ~220 ms). Falls back to REST if the stream fails.
     agent_streaming_stt: bool = False
+    # The caller's mic is closed while a translation plays to them (no interrupting),
+    # instead of their speech stopping it after 0.3 s. Either way, a reply they talk
+    # over has its pending pieces dropped. For calls with many overlaps.
+    caller_half_duplex: bool = False
     # Ask Twilio to record the calls Crossline places, one channel per direction
     # (what the person said / what they heard): for measuring delays. Costs a little.
     record_calls: bool = False

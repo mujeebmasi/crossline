@@ -389,6 +389,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             if bridge is not None:
                 state["bridge"], state["role"] = bridge, start.custom_parameters.get("role")
                 leg.use_detector(turn_detector(settings, role=state["role"]))
+                leg.half_duplex = state["role"] == "caller" and settings.caller_half_duplex
                 if state["role"] == "agent":
                     stream = agent_stream(settings, bridge.agent_to_caller)
                     if stream is not None:

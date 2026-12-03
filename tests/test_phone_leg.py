@@ -373,3 +373,51 @@ async def test_an_audio_tap_sees_each_frame_and_its_events_before_the_handler():
     assert all(item[1] == 320 for item in order if item[0] == "tap")  # 20 ms at 8 kHz
     started = next(i for i, item in enumerate(order) if item[0] == "handler")
     assert order[started - 1][2] == ["SpeechStarted"]  # the tap heard it first
+
+
+async def test_real_speech_tells_the_reply_it_was_talked_over_and_a_blip_does_not():
+    told = []
+
+    async def on_interrupt():
+        told.append(True)
+
+    leg = PhoneLeg(Wire().send)
+    leg.on_interrupt = on_interrupt
+    await leg.handle(start_message())
+    await feed(leg, silence(400) + speech(100) + silence(700))
+    assert told == []
+    await feed(leg, speech(600) + silence(700))
+    assert told == [True]
+
+
+async def test_while_closing_messages_play_talking_is_not_an_interruption():
+    told = []
+
+    async def on_interrupt():
+        told.append(True)
+
+    leg = PhoneLeg(Wire().send)
+    leg.on_interrupt, leg.interruptible = on_interrupt, False
+    await leg.handle(start_message())
+    await feed(leg, silence(400) + speech(600) + silence(700))
+    assert told == []
+
+
+async def test_half_duplex_closes_the_mic_while_the_translation_plays():
+    turns = []
+
+    async def on_turn(turn):
+        if isinstance(turn, TurnEnded):
+            turns.append(turn)
+
+    wire = Wire()
+    leg = PhoneLeg(wire.send, on_turn=on_turn)
+    leg.half_duplex = True
+    await leg.handle(start_message())
+    await feed(leg, silence(400))
+    name = await leg.play(b"\x00\x10" * 16000, 16000)
+    await feed(leg, speech(600) + silence(700))  # loud, but the mic is closed
+    assert wire.events("clear") == [] and turns == []
+    await leg.handle(json.dumps({"event": "mark", "mark": {"name": name}}))
+    await feed(leg, silence(700) + speech(600) + silence(700))  # released at once
+    assert len(turns) == 1

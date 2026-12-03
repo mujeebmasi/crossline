@@ -144,6 +144,9 @@ class Bridge:
             clause_guard=self.clause_guard,
             streamed=self.agent_stream.transcript if self.agent_stream else None,
         )
+        # The caller talking over a reply drops what is still pending of it (senior
+        # review). Not the agent's way: they're trained not to talk over the caller.
+        self.caller.on_interrupt = self._to_caller.interrupted
         if self.agent_stream is not None:  # sentences heard before the agent finishes
             self.agent_stream.on_clause = self._to_caller.on_clause
         self._to_agent.warm_now()  # both directions' connections, before anyone speaks

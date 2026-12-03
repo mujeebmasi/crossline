@@ -69,7 +69,9 @@ def _percentile(values: list[float], p: float) -> float:
     return ordered[max(0, math.ceil(p * len(ordered)) - 1)]  # nearest rank
 
 
-def summarize(records: list[TurnRecord], failed: int = 0) -> dict[str, dict[str, float]] | None:
+def summarize(
+    records: list[TurnRecord], failed: int = 0, overlaps: int = 0
+) -> dict[str, dict[str, float]] | None:
     """p50 and p90 of every stage over a call's turns (None if there were none).
 
     Turns said on hold are counted but kept out of the stats: their wait is
@@ -93,7 +95,12 @@ def summarize(records: list[TurnRecord], failed: int = 0) -> dict[str, dict[str,
         name: {"p50": _percentile(v, 0.5), "p90": _percentile(v, 0.9)} for name, v in stages.items()
     }
     held = sum(r.held for r in records)
-    summary["turns"] = {"count": len(records), "held": held, "failed": failed}
+    summary["turns"] = {
+        "count": len(records),
+        "held": held,
+        "failed": failed,
+        "overlaps": overlaps,
+    }
     if hits:
         summary["cached"] = {
             "count": len(hits),
@@ -112,7 +119,7 @@ def format_summary(name: str, summary: dict[str, dict[str, float]]) -> str:
     first = summary.get("first_turn", {}).get("speech_end_to_audio")
     turns = summary["turns"]
     extra = "".join(
-        f", {turns[key]} {key}" for key in ("held", "failed") if turns.get(key)
+        f", {turns[key]} {key}" for key in ("held", "failed", "overlaps") if turns.get(key)
     )  # e.g. "3 turns, 1 held, 1 failed"
     return (
         f"{name} summary: {turns['count']} turns{extra} | p50/p90 ms: "
@@ -150,6 +157,11 @@ class Interpreter:
         streamed: Callable[[TurnEnded], Awaitable[str | None]] | None = None,
     ) -> None:
         self.streamed = streamed
+        # Talked over by the listener: pending pieces of the reply are dropped, not
+        # said late (senior review); counted per call beside the latency.
+        self.overlaps = 0
+        self._epoch = 0  # bumped by an interruption: older queued work is stale
+        self._busy = False
         self.clause_guard = clause_guard
         self._held_text, self._held_language = "", None
         self.pipeline, self.output, self.name = pipeline, output, name
@@ -201,7 +213,7 @@ class Interpreter:
             task = asyncio.create_task(work)
             task.add_done_callback(lambda t: t.cancelled() or t.exception())
             early = Early(turn.pcm16, task, at, hint=False)
-        await self._queue.put((turn, at, held, early))
+        await self._queue.put((turn, at, held, early, self._epoch))
 
     async def on_clause(self, text: str) -> None:
         """A finished sentence, heard (streamed) before the speaker finished: translate
@@ -212,7 +224,7 @@ class Interpreter:
         heard = asyncio.get_running_loop().create_future()
         heard.set_result((Transcript(text=text, language=self.pipeline.stt_language), 0.0))
         clause = TurnEnded(b"", 16000, 0.0, 0.0, reason="clause")
-        await self._queue.put((clause, at, False, Early(b"", heard, at, hint=False)))
+        await self._queue.put((clause, at, False, Early(b"", heard, at, hint=False), self._epoch))
 
     async def _streamed_or_rest(self, turn: TurnEnded):
         start = time.perf_counter()
@@ -253,12 +265,39 @@ class Interpreter:
         self._early.clear()
         return match
 
+    async def interrupted(self) -> None:
+        """The listener started talking over this reply: drop what is still pending of
+        it (being translated, queued, held, about to play) instead of saying it after
+        they finish, on top of their new sentence (senior review, round 4)."""
+        pending = (
+            self._busy or not self._queue.empty() or bool(self._held_text) or self.output.playing
+        )
+        if self.closed or not pending:
+            return
+        self.overlaps += 1
+        self._epoch += 1
+        dropped = 0
+        while not self._queue.empty():
+            self._queue.get_nowait()
+            self._queue.task_done()
+            dropped += 1
+        self._held_text = ""
+        self._take_early(b"")  # cancels early starts for the dropped pieces
+        log.info(
+            "%s: the listener talked over the reply; dropped %d queued piece(s)%s",
+            self.name,
+            dropped,
+            " and the one in progress" if self._busy else "",
+        )
+
     async def _run(self) -> None:
         while True:
-            turn, detected_at, held, early = await self._queue.get()
+            turn, detected_at, held, early, epoch = await self._queue.get()
             self._taken += 1
+            self._busy = True
             try:
-                await self._translate(turn, detected_at, held, self._taken == 1, early)
+                if epoch == self._epoch:  # not dropped by an interruption meanwhile
+                    await self._translate(turn, detected_at, held, self._taken == 1, early, epoch)
             except ProviderError as exc:
                 log.warning("%s: translation failed: %s", self.name, exc)
                 self.errors.append(str(exc))
@@ -266,6 +305,7 @@ class Interpreter:
                 log.exception("%s: unexpected error translating a turn", self.name)
                 self.errors.append(f"{type(exc).__name__}: {exc}")
             finally:
+                self._busy = False
                 self._queue.task_done()
 
     async def _understand(self, turn: TurnEnded, early: "Early | None"):
@@ -297,11 +337,20 @@ class Interpreter:
         return await self.pipeline.finish(text, transcript.language, stt_ms, transcript.detected)
 
     async def _translate(
-        self, turn: TurnEnded, detected_at: float, held: bool, first: bool, early: "Early | None"
+        self,
+        turn: TurnEnded,
+        detected_at: float,
+        held: bool,
+        first: bool,
+        early: "Early | None",
+        epoch: int = 0,
     ) -> None:
         queue_ms = _ms_since(detected_at)
         head_start_ms = round((detected_at - early.started) * 1000, 1) if early else 0.0
         result = await self._understand(turn, early)
+        if epoch != self._epoch:
+            self._held_text = ""  # talked over while it was understood: stale
+            return
         if result is None:
             return  # half a clause, held for the next piece
         if self.on_understood is not None:
@@ -320,10 +369,12 @@ class Interpreter:
                 log.info(
                     "%s: waited %.0f ms for the listener to finish", self.name, waited_s * 1000
                 )
+            if epoch != self._epoch:
+                return  # they talked over it while it waited
         if self.stream_voice:
             if not result.translated_text:
                 return  # no words were heard
-            timings, first_audio_ms, voice_ms = await self._stream_voice(result, detected_at)
+            timings, first_audio_ms, voice_ms = await self._stream_voice(result, detected_at, epoch)
             if first_audio_ms is None:
                 return  # no audio came back, or the caller interrupted before any
         else:
@@ -331,6 +382,8 @@ class Interpreter:
             if result.speech is None:
                 return  # no words were heard
             first_audio_ms = _ms_since(detected_at)
+            if epoch != self._epoch:
+                return  # talked over while the voice was made
             await self.output.play(result.speech.pcm16, result.speech.sample_rate)
             timings, voice_ms = result.timings, result.timings.tts_ms
         record = TurnRecord(
@@ -375,7 +428,7 @@ class Interpreter:
         )
 
     async def _stream_voice(
-        self, result, detected_at: float
+        self, result, detected_at: float, epoch: int = 0
     ) -> tuple[Timings, float | None, float]:
         """Play the translation piece by piece as Sarvam makes it.
 
@@ -392,6 +445,8 @@ class Interpreter:
                 async for piece in pieces:
                     if first_piece_ms is None:
                         first_piece_ms = _ms_since(start)
+                    if epoch != self._epoch:
+                        break  # talked over before it could play
                     if not await self.output.stream_chunk(piece):
                         break  # interrupted: stop asking for more
                     if first_audio_ms is None:
@@ -420,7 +475,7 @@ class Interpreter:
         self.closed = True
         self._worker.cancel()
         self._take_early(b"")  # cancel early starts nobody will use
-        summary = summarize(self.records, failed=len(self.errors))
+        summary = summarize(self.records, failed=len(self.errors), overlaps=self.overlaps)
         if summary is not None:
             log.info(format_summary(self.name, summary))
         elif self.errors:

@@ -453,3 +453,14 @@ async def test_preparing_stops_when_the_call_ends():
     await bridge.leg_ended("caller")
     await asyncio.sleep(0)
     assert all(task.done() for task in bridge._preparing)
+
+
+async def test_the_caller_talking_over_a_reply_reaches_the_reply_s_interpreter():
+    bridge, _, _ = make_bridge()
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    assert caller.on_interrupt == bridge._to_caller.interrupted
+    assert agent.on_interrupt is None  # the agent is trained not to talk over the caller
+    await bridge.leg_ended("caller")
