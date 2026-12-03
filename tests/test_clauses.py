@@ -156,3 +156,36 @@ async def test_the_next_piece_is_heard_while_the_last_one_is_still_being_voiced(
     assert stt.calls == 2
     await agent.drain()
     await agent.close()
+
+
+async def test_a_sentence_heard_early_is_spoken_before_the_rest_of_the_reply():
+    translator = Recording()
+    pipeline = ChainedPipeline(Scripted([]), translator, FakeTextToSpeech(), "en", "te")
+    leg, _ = await leg_and_sent()
+
+    async def streamed(turn):
+        return "I can see order 567."  # the final text, less what was already said
+
+    agent = Interpreter(pipeline, output=leg, clause_guard=True, streamed=streamed)
+    await agent.on_clause("Thank you.")
+    await agent.on_turn(phrase())
+    await agent.drain()
+    assert translator.inputs == ["Thank you.", "I can see order 567."]
+    await agent.close()
+
+
+async def test_a_piece_the_stream_did_not_hear_is_transcribed_as_before():
+    translator = Recording()
+    pipeline = ChainedPipeline(
+        Scripted(["How much did you pay?"]), translator, FakeTextToSpeech(), "en", "te"
+    )
+    leg, _ = await leg_and_sent()
+
+    async def streamed(turn):
+        return None
+
+    agent = Interpreter(pipeline, output=leg, clause_guard=True, streamed=streamed)
+    await agent.on_turn(phrase())
+    await agent.drain()
+    assert translator.inputs == ["How much did you pay?"]
+    await agent.close()

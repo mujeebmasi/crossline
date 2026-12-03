@@ -13,8 +13,9 @@ What it doesn't cover: the phone network itself (a real call adds roughly
 Costs Sarvam only: about Rs 0.5 per sentence, plus the robots' voices the first time.
 
 Run from the repo root:  uv run python scripts/robot_call.py
-The agent's replies clause by clause: add --clauses. Pauses as short as a
-person's (250 ms, not the robot voice's 500+ ms): add --fluent. It runs with
+The agent's replies clause by clause: add --clauses; streamed speech-to-text:
+--streaming. Pauses as short as a person's (250 ms, not the robot voice's 500+
+ms): add --fluent. It runs with
 render.yaml's settings (the server's), not the laptop's .env.
 Free check of the robots themselves (fake providers, tones instead of voices):
                          uv run python scripts/robot_call.py --fake
@@ -305,11 +306,17 @@ async def main() -> None:
         }
         # --clauses: the agent's replies are translated clause by clause (180 ms pauses).
         | {"agent_phrase_pause_ms": 180 if "--clauses" in sys.argv else 0}
+        # --streaming: the agent's speech streams to Saaras realtime (early sentences).
+        | {"agent_streaming_stt": "--streaming" in sys.argv}
+        # --no-cache: no phrase cache, to measure the pipeline itself (senior review).
+        | ({"phrase_cache": False} if "--no-cache" in sys.argv else {})
     )
     print(
         f"providers: caller stt={settings.caller_stt or settings.stt}, tts={settings.tts}, "
         f"stream_tts={settings.stream_tts}, detect_language={settings.detect_caller_language}, "
-        f"caller speaks {CALLER_LANGUAGE}, agent clauses={settings.agent_phrase_pause_ms or 'off'}"
+        f"caller speaks {CALLER_LANGUAGE}, "
+        f"agent clauses={settings.agent_phrase_pause_ms or 'off'}, "
+        f"streaming={settings.agent_streaming_stt}, phrase cache={settings.phrase_cache}"
     )
 
     app = create_app(settings, twilio_client=fake_twilio)
@@ -357,6 +364,8 @@ async def main() -> None:
             after = f"{gap:.0f} ms after the last" if gap >= 0 else f"{-gap:.0f} ms BEFORE the last"
             heard = f"{from_start:.0f} ms after the first word, {after}"
         print(f"{speaker:>6} said: {text}\n        other side heard it {heard}")
+        # The whole reply first: with early sentences, a gap mid-reply isn't its end.
+        await asyncio.sleep(2.0)
         await listener.wait_quiet(1.2)
         await asyncio.sleep(0.4)
 

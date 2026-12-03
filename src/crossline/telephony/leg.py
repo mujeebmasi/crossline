@@ -71,6 +71,9 @@ class PhoneLeg:
         self.barge_ins = 0
         self.noise_ignored = 0
         self.interruptible = True  # False: talking doesn't stop our audio (closing messages)
+        # Sees every 20 ms of this person's audio (8 kHz, after the echo guard) and the
+        # turn detector's events for it, before the turn handler does.
+        self.audio_tap: Callable[[bytes, list], Awaitable[None]] | None = None
         # A streamed reply: open while accepting pieces; streaming once audio has gone
         # out (only then is there something to interrupt or guard against).
         self._stream_open = False
@@ -159,14 +162,20 @@ class PhoneLeg:
                 await self._on_start(event)
         elif isinstance(event, twilio.Media):
             pcm8k = self._guard_echo(mulaw.decode(event.mulaw))
-            await self._detected(self._detector.feed(self._resample_in.process(pcm8k)))
+            events = self._detector.feed(self._resample_in.process(pcm8k))
+            if self.audio_tap is not None:  # e.g. streaming speech-to-text, before the handler
+                await self.audio_tap(pcm8k, events)
+            await self._detected(events)
         elif isinstance(event, twilio.Mark):
             self._pending_marks.discard(event.name)
             if not self._pending_marks and not self._streaming:
                 self._played.set()
                 self._echo_tail_left_ms = self.echo_tail_ms
         elif isinstance(event, twilio.Stop):
-            await self._detected(self._detector.flush())
+            events = self._detector.flush()
+            if self.audio_tap is not None:
+                await self.audio_tap(b"", events)
+            await self._detected(events)
             self.ended.set()
 
     def _guard_echo(self, pcm8k: bytes) -> bytes:

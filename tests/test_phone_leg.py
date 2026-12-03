@@ -355,3 +355,21 @@ async def test_a_leg_can_switch_turn_detector_before_audio_arrives():
     clauses = TurnDetector(sample_rate=16000, phrase_pause_ms=180)
     leg.use_detector(clauses)
     assert leg._detector is clauses
+
+
+async def test_an_audio_tap_sees_each_frame_and_its_events_before_the_handler():
+    order = []
+
+    async def tap(pcm8k, events):
+        order.append(("tap", len(pcm8k), [type(e).__name__ for e in events]))
+
+    async def handler(event):
+        order.append(("handler", type(event).__name__))
+
+    leg = PhoneLeg(Wire().send, on_turn=handler)
+    leg.audio_tap = tap
+    await leg.handle(start_message())
+    await feed(leg, silence(400) + speech(300))
+    assert all(item[1] == 320 for item in order if item[0] == "tap")  # 20 ms at 8 kHz
+    started = next(i for i, item in enumerate(order) if item[0] == "handler")
+    assert order[started - 1][2] == ["SpeechStarted"]  # the tap heard it first

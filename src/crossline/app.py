@@ -56,6 +56,8 @@ from crossline.providers.cache import (
 )
 from crossline.providers.hedge import HedgedTranslator
 from crossline.providers.registry import create
+from crossline.providers.sarvam import sarvam_language
+from crossline.providers.sarvam_stream import AgentStream, sarvam_realtime
 from crossline.telephony import twilio
 from crossline.telephony.leg import PIPELINE_RATE, PhoneLeg
 from crossline.telephony.twilio_rest import TwilioClient
@@ -81,6 +83,19 @@ def agent_phrases(settings: Settings) -> tuple[list[str], list[str]]:
     ]
     ahead = list(dict.fromkeys(openings + COMMON_AGENT_PHRASES))
     return openings, ahead
+
+
+def agent_stream(settings: Settings, pipeline: ChainedPipeline) -> AgentStream | None:
+    """The agent's speech streamed to Saaras realtime, if turned on (Sarvam only)."""
+    key = os.environ.get("SARVAM_API_KEY")
+    if not (settings.agent_streaming_stt and settings.stt.startswith("sarvam") and key):
+        return None
+
+    async def rest(pcm16: bytes, sample_rate: int) -> str:
+        heard = await pipeline.stt.transcribe(pcm16, sample_rate, pipeline.stt_language)
+        return heard.text
+
+    return AgentStream(sarvam_realtime(key, sarvam_language(settings.target_language)), rest)
 
 
 def build_pipeline(
@@ -367,13 +382,19 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
     @app.websocket("/twilio/stream")
     async def twilio_stream(websocket: WebSocket) -> None:
         await websocket.accept()
-        state: dict = {"bridge": None, "role": None, "interpreter": None}
+        state: dict = {"bridge": None, "role": None, "interpreter": None, "stream": None}
 
         async def on_start(start: twilio.Start) -> None:
             bridge = app.state.bridges.get(start.custom_parameters.get("bridge"))
             if bridge is not None:
                 state["bridge"], state["role"] = bridge, start.custom_parameters.get("role")
                 leg.use_detector(turn_detector(settings, role=state["role"]))
+                if state["role"] == "agent":
+                    stream = agent_stream(settings, bridge.agent_to_caller)
+                    if stream is not None:
+                        await stream.start()  # ~0.1 s, while the agent picks up
+                        leg.audio_tap, bridge.agent_stream = stream.tap, stream
+                        state["stream"] = stream
                 await bridge.attach(state["role"], leg)
             else:
                 # Same path as a real caller, so demo numbers match the bridge.
@@ -404,6 +425,8 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                     app.state.bridges.pop(bridge.id, None)
             if state["interpreter"]:
                 await state["interpreter"].close()
+            if state["stream"] is not None:
+                await state["stream"].close()
             log.info(
                 "call %s (%s) ended | echo blocked %.1f s, interruptions %d, noises ignored %d",
                 leg.call_sid,

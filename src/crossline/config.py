@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # matched even when speech-to-text spells a name differently (senior review:
     # free-form greetings miss the cache, and they're where the caller's clock starts).
     agent_openings: str | None = None
+    # Stream the agent's speech to Saaras realtime while they talk: finished sentences
+    # are translated before they stop, and each piece's text comes ~100 ms after it
+    # ends (REST: ~220 ms). Falls back to REST if the stream fails.
+    agent_streaming_stt: bool = False
     # Ask Twilio to record the calls Crossline places, one channel per direction
     # (what the person said / what they heard): for measuring delays. Costs a little.
     record_calls: bool = False

@@ -60,6 +60,8 @@ class Bridge:
         self.clause_guard = clause_guard
         self.prepare = prepare
         self._preparing: set[asyncio.Task] = set()
+        # The agent's speech streamed to speech-to-text (set when their leg joins).
+        self.agent_stream = None
         self.stream_voice = stream_voice
         self.caller_to_agent, self.agent_to_caller = caller_to_agent, agent_to_caller
         self.briefing, self._hang_up = briefing, hang_up
@@ -140,7 +142,10 @@ class Bridge:
             name=f"bridge {self.id} agent_to_caller",
             stream_voice=self.stream_voice,
             clause_guard=self.clause_guard,
+            streamed=self.agent_stream.transcript if self.agent_stream else None,
         )
+        if self.agent_stream is not None:  # sentences heard before the agent finishes
+            self.agent_stream.on_clause = self._to_caller.on_clause
         self._to_agent.warm_now()  # both directions' connections, before anyone speaks
         self._to_caller.warm_now()
         self._prepare_replies()

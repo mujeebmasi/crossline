@@ -619,3 +619,14 @@ def test_approved_openings_are_prepared_sentence_by_sentence_and_matched_loosely
     client.post("/twilio/voice", data={"From": "+911234"})
     (bridge,) = app.state.bridges.values()
     assert bridge.agent_to_caller.translator.anchors == openings
+
+
+def test_streaming_speech_to_text_is_made_for_the_agent_only_when_on(monkeypatch):
+    from crossline.app import agent_stream
+
+    monkeypatch.setenv("SARVAM_API_KEY", "k")
+    pipeline = object()
+    assert agent_stream(Settings(_env_file=None), pipeline) is None
+    on = Settings(_env_file=None, agent_streaming_stt=True, stt="sarvam")
+    assert agent_stream(on, pipeline) is not None
+    assert agent_stream(on.model_copy(update={"stt": "fake"}), pipeline) is None

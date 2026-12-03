@@ -63,6 +63,10 @@ services:
       # A sound 15 dB quieter than the agent's voice is room noise (laptop mics).
       - key: CROSSLINE_AGENT_QUIET_TURN_DB
         value: "15"
+      # The agent's speech streams to Saaras realtime: finished sentences are
+      # translated before they stop talking; falls back to REST on any failure.
+      - key: CROSSLINE_AGENT_STREAMING_STT
+        value: "true"
       # Stock phrases ("How can I help you?") reuse their translation and voice.
       - key: CROSSLINE_PHRASE_CACHE
         value: "true"

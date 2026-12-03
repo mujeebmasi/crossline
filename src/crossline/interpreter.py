@@ -16,36 +16,17 @@ import asyncio
 import contextlib
 import logging
 import math
-import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from crossline.clauses import clause_end
 from crossline.pipeline.chained import ChainedPipeline, Timings, TurnResult
-from crossline.providers.base import ProviderError
+from crossline.providers.base import ProviderError, Transcript
 from crossline.telephony.leg import PhoneLeg
 from crossline.turn.detector import SpeechStarted, TurnDone, TurnEnded, TurnMayEnd
 
 log = logging.getLogger("crossline.interpreter")
-
-# A piece ending on one of these stopped mid-clause, whatever its punctuation
-# (Saaras wrote "this is Mujib from." for a piece cut before "QuickKart support").
-# Not pronouns: "Sorry about that.", "Thank you.", "I will check it." end clauses.
-_DANGLING = set(
-    "a an the and or but so because if to of for from with by at in on into about as than "
-    "my your our their his her its which who whose when where while "
-    "is are was were be been will would can could should shall may might must do does did "
-    "not very just also".split()
-)
-
-
-def clause_end(text: str) -> bool:
-    """Does this text end a clause, so it can be translated on its own?"""
-    text = text.rstrip()
-    if not text or text[-1] not in ".?!,;:":
-        return False  # no punctuation: they were still in the middle of it
-    words = re.findall(r"[\w']+", text.lower())
-    return bool(words) and words[-1] not in _DANGLING
 
 
 @dataclass(frozen=True)
@@ -164,7 +145,11 @@ class Interpreter:
         # Pieces of a reply (phrases) are translated only from whole clauses: half a
         # clause is held and joined to the next piece, or spoken when the reply ends.
         clause_guard: bool = False,
+        # Text of a piece from a speech-to-text stream (None: it didn't hear it, so
+        # the piece is transcribed as usual). Pairs with `on_clause`.
+        streamed: Callable[[TurnEnded], Awaitable[str | None]] | None = None,
     ) -> None:
+        self.streamed = streamed
         self.clause_guard = clause_guard
         self._held_text, self._held_language = "", None
         self.pipeline, self.output, self.name = pipeline, output, name
@@ -209,10 +194,32 @@ class Interpreter:
         early = self._take_early(turn.pcm16)
         if early is None and self.clause_guard and turn.pcm16 and not held:
             # Hear this piece now, not after the last piece's voice has gone out.
-            task = asyncio.create_task(self.pipeline.transcribe(turn.pcm16, turn.sample_rate))
+            if self.streamed is not None:
+                work = self._streamed_or_rest(turn)
+            else:
+                work = self.pipeline.transcribe(turn.pcm16, turn.sample_rate)
+            task = asyncio.create_task(work)
             task.add_done_callback(lambda t: t.cancelled() or t.exception())
             early = Early(turn.pcm16, task, at, hint=False)
         await self._queue.put((turn, at, held, early))
+
+    async def on_clause(self, text: str) -> None:
+        """A finished sentence, heard (streamed) before the speaker finished: translate
+        it now, ahead of the rest of their reply."""
+        if self.closed or not text.strip():
+            return
+        at = time.perf_counter()
+        heard = asyncio.get_running_loop().create_future()
+        heard.set_result((Transcript(text=text, language=self.pipeline.stt_language), 0.0))
+        clause = TurnEnded(b"", 16000, 0.0, 0.0, reason="clause")
+        await self._queue.put((clause, at, False, Early(b"", heard, at, hint=False)))
+
+    async def _streamed_or_rest(self, turn: TurnEnded):
+        start = time.perf_counter()
+        text = await self.streamed(turn)
+        if text is None:
+            return await self.pipeline.transcribe(turn.pcm16, turn.sample_rate)
+        return Transcript(text=text, language=self.pipeline.stt_language), _ms_since(start)
 
     def warm_now(self) -> None:
         """Warm the providers' connections in the background (at most once a second)."""
@@ -360,7 +367,8 @@ class Interpreter:
             first_audio_ms - queue_ms - record.timings.tts_ms - left_ms,
             (f" | early start {record.head_start_ms:.0f} ms ahead" if record.early_start else "")
             + (" | heard while queued" if early is not None and not early.hint else "")
-            + (" | cached phrase" if cached else ""),
+            + (" | cached phrase" if cached else "")
+            + (" | said before the speaker finished" if turn.reason == "clause" else ""),
             (f" | voice streamed, whole {voice_ms:.0f} ms" if self.stream_voice else "")
             + (" | first turn" if record.first_turn else "")
             + (" | said on hold" if held else ""),
