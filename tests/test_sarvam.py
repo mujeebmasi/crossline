@@ -213,3 +213,14 @@ async def test_warm_opens_a_connection_with_a_free_request_and_never_fails():
 def test_idle_connections_are_kept_for_a_minute_not_five_seconds():
     client = sarvam_module._SarvamClient(api_key="k")
     assert client._http._transport._pool._keepalive_expiry == 60.0
+
+
+async def test_keyterms_go_as_one_json_array_field_as_sarvam_requires():
+    # Real call 11: sending them as repeated form fields got HTTP 400
+    # "'keyterms' must be a valid JSON array of strings" on every request.
+    transport, seen = _mock(lambda r: httpx.Response(200, json={"transcript": "x"}))
+    stt = SarvamSpeechTranslate(api_key="k", transport=transport, keyterms=["QuickKart", "Bolna"])
+    await stt.transcribe(b"\x01\x00" * 1600, 16000, "auto")
+    body = seen[0].content
+    assert body.count(b'name="keyterms"') == 1
+    assert b'name="keyterms"\r\n\r\n["QuickKart", "Bolna"]\r\n' in body

@@ -159,7 +159,8 @@ class SarvamSpeechToText(SpeechToText):
             "language_code": sarvam_language(language),
         }
         if self.keyterms:
-            data["keyterms"] = self.keyterms[:50]  # Sarvam allows up to 50
+            # One form field holding a JSON array (Sarvam rejects repeated fields); up to 50.
+            data["keyterms"] = json.dumps(self.keyterms[:50], ensure_ascii=False)
         files = {"file": ("audio.wav", pcm16_to_wav(pcm16, sample_rate), "audio/wav")}
         body = await self._client.post("/speech-to-text", data=data, files=files)
         if self.mode == "translate":
