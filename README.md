@@ -91,7 +91,8 @@ Real phone calls (Twilio + ngrok: one phone, two phones, or a phone and the brow
 
 ## Deploy
 - **Server:** [Render](https://render.com) Blueprint (`render.yaml`): New → Blueprint → this repo, then enter the secrets it asks for. Point your Twilio number's voice webhook at `https://<service>.onrender.com/twilio/voice`. On the free plan, open `/health` a minute before a call to wake it.
-- **Website:** Vercel, root directory `web/`; every push to `main` deploys both.
+- **Website:** Vercel, root directory `web/`, deployed on every push to `main`.
+- **Server redeploys only when server code changes** (`src/`, `pyproject.toml`, `uv.lock`): a redeploy restarts the server and drops calls in progress, so scripts, tests, docs and the website never trigger one.
 
 ## Design choices
 - **A chained pipeline, not one speech-to-speech model:** every step is visible, timed and swappable, and numbers stay exact.
@@ -101,7 +102,7 @@ Real phone calls (Twilio + ngrok: one phone, two phones, or a phone and the brow
 - **Tests never spend money:** fake providers, simulated Twilio streams, robot calls before real ones.
 
 ## Production notes
-Today it's one server (laptop + ngrok) with no database, because each call is self-contained. For production:
+Today it's one server (Render, free plan, Singapore) with no database, because each call is self-contained. For production:
 - host it in Mumbai, near Sarvam and the callers;
 - use **Redis** for state shared between servers (Bolna's summaries);
 - use **Postgres** for companies, agents and call records;
