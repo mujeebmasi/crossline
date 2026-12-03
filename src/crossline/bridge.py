@@ -16,6 +16,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 from crossline.interpreter import Interpreter, TurnRecord
+from crossline.languages import script_language
 from crossline.pipeline.chained import ChainedPipeline
 from crossline.providers.base import ProviderError, TextToSpeech
 from crossline.telephony.leg import PhoneLeg
@@ -24,30 +25,6 @@ from crossline.turn.detector import TurnEnded, TurnMayEnd
 log = logging.getLogger("crossline.bridge")
 
 HangUp = Callable[[str], Awaitable[None]]
-
-# Unicode blocks of Indian scripts -> the language most callers write in them.
-_SCRIPTS = [
-    (0x0900, 0x097F, "hi"),  # Devanagari (Hindi, Marathi)
-    (0x0980, 0x09FF, "bn"),
-    (0x0A00, 0x0A7F, "pa"),
-    (0x0A80, 0x0AFF, "gu"),
-    (0x0B00, 0x0B7F, "od"),
-    (0x0B80, 0x0BFF, "ta"),
-    (0x0C00, 0x0C7F, "te"),
-    (0x0C80, 0x0CFF, "kn"),
-    (0x0D00, 0x0D7F, "ml"),
-]
-
-
-def script_language(text: str) -> str | None:
-    """The language of the first Indian-script letter in `text`, or None (e.g. English)."""
-    for char in text:
-        code = ord(char)
-        for start, end, language in _SCRIPTS:
-            if start <= code <= end:
-                return language
-    return None
-
 
 # Final Twilio call statuses that mean the person never joined.
 UNANSWERED = {"busy", "no-answer", "failed", "canceled"}
