@@ -1,5 +1,5 @@
 # ruff: noqa: E501  (SVG markup reads best on one line)
-"""Draws docs/architecture.svg: Crossline's architecture as layered groups with
+"""Draws docs/architecture-detailed.svg: Crossline's architecture as layered groups with
 logos and labelled arrows. The logos (web/public/logos) are embedded, so the
 SVG works on its own (README, website, slides).
 
@@ -12,7 +12,7 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGOS = ROOT / "web" / "public" / "logos"
-OUT = ROOT / "docs" / "architecture.svg"
+OUT = ROOT / "docs" / "architecture-detailed.svg"
 
 W, H = 1560, 900
 BG, GROUP_FILL, GROUP_LINE = "#121212", "#1b1b1b", "#a88a3d"

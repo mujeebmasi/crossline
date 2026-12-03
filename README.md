@@ -65,9 +65,9 @@ sent back, measured by Crossline's per-stage timing log:
 
 ## Architecture: who does what
 
-![Crossline architecture: the caller, Bolna, Twilio, the Crossline server, Sarvam and the support agent, with the 7 steps of a hand-off](docs/architecture.png)
+![How Crossline works: the caller, Bolna, Twilio, Crossline, Sarvam and the support agent, with the 4 steps of a hand-off](docs/architecture.png)
 
-(Drawn by `scripts/draw_architecture.py`; the SVG is in `docs/architecture.svg`.) The same flow as a simple chart:
+Every part inside Crossline: [detailed architecture](docs/architecture-detailed.png). Both are drawn by scripts in `scripts/`. The same flow as a chart:
 
 ```mermaid
 flowchart TD

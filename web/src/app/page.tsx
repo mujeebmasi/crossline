@@ -255,7 +255,7 @@ export default function HomePage() {
           <div className="flex flex-col gap-5">
             <SubHead
               title="The whole system"
-              text="Every part and how they connect: the numbers on the arrows are the steps of a hand-off, blue is the caller's audio, orange the agent's."
+              text="The numbers are the steps of a hand-off. Blue is the caller's words becoming English, orange is the agent's English going back."
             />
             <a href="/architecture.svg" className="block overflow-x-auto rounded-2xl border border-neutral-200 bg-[#121212]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -265,7 +265,13 @@ export default function HomePage() {
                 className="w-full min-w-[900px]"
               />
             </a>
-            <p className="text-xs text-neutral-500">Open the image for full size.</p>
+            <p className="text-xs text-neutral-500">
+              Open the image for full size, or see{' '}
+              <a href="/architecture-detailed.svg" className="underline hover:text-black">
+                every part inside Crossline
+              </a>
+              .
+            </p>
           </div>
 
           <div className="flex flex-col gap-5">
