@@ -165,3 +165,21 @@ def test_early_start_waits_for_the_kept_tail_so_the_audio_still_matches():
     (turn,) = turns(events)
     assert hint.pcm16 == turn.pcm16
     assert hint.at_ms == pytest.approx(1500 + 100, abs=40)
+
+
+def confirmed(events) -> list:
+    from crossline.turn.detector import SpeechConfirmed
+
+    return [e for e in events if isinstance(e, SpeechConfirmed)]
+
+
+def test_a_short_bump_starts_speech_but_is_never_confirmed():
+    # Call 12: a 0.1 s blip as the translation began cut it off.
+    events = run(silence(500) + speech(100) + silence(1000))
+    assert any(isinstance(e, SpeechStarted) for e in events)
+    assert confirmed(events) == []
+
+
+def test_real_speech_is_confirmed_once_after_300_ms_of_it():
+    [event] = confirmed(run(silence(500) + speech(1500) + silence(1000)))
+    assert event.at_ms == pytest.approx(500 + 340, abs=60)  # 300 ms loud, plus a syllable gap

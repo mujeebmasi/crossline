@@ -1,7 +1,9 @@
 """Turn detection: split a stream of caller audio into finished turns.
 
 Feed 16-bit mono PCM in chunks of any size; get events back:
-- SpeechStarted: the caller began speaking (useful for barge-in).
+- SpeechStarted: a sound began (it may turn out to be a click or a breath).
+- SpeechConfirmed: that sound has had `confirm_ms` of loud audio, so it's someone
+  talking: the moment to stop our own audio (barge-in). A bump never gets here.
 - TurnEnded: the caller finished; carries the turn's audio, ready for speech-to-text.
 - NoiseIgnored: a sound too short to be speech (a click, a breath, a bump).
 - TurnMayEnd (only with `early_ms`): the speaker has been quiet a little while.
@@ -33,6 +35,11 @@ class SpeechStarted:
 
 
 @dataclass(frozen=True)
+class SpeechConfirmed:
+    at_ms: float
+
+
+@dataclass(frozen=True)
 class TurnEnded:
     pcm16: bytes
     sample_rate: int
@@ -55,7 +62,7 @@ class NoiseIgnored:
     at_ms: float
 
 
-Event = SpeechStarted | TurnEnded | TurnMayEnd | NoiseIgnored
+Event = SpeechStarted | SpeechConfirmed | TurnEnded | TurnMayEnd | NoiseIgnored
 
 
 class TurnDetector:
@@ -70,7 +77,11 @@ class TurnDetector:
         tail_ms: float = 100,
         vad: VoiceActivityDetector | None = None,
         early_ms: float | None = None,  # hint (TurnMayEnd) after this much quiet
+        confirm_ms: float = 300,  # loud audio before a sound counts as speech
     ) -> None:
+        self.confirm_ms = confirm_ms
+        self._loud_ms = 0.0  # loud audio in the current turn
+        self._confirmed = False
         self.sample_rate, self.frame_ms = sample_rate, frame_ms
         self.pause_ms, self.min_speech_ms, self.max_turn_ms = pause_ms, min_speech_ms, max_turn_ms
         self.tail_frames = round(tail_ms / frame_ms)
@@ -120,12 +131,20 @@ class TurnDetector:
             self._turn.append(frame)
             self._last_loud_end_ms, self._last_loud_index = self._now_ms, len(self._turn) - 1
             self._hinted = False
+            self._loud_ms, self._confirmed = self.frame_ms, False
             return [SpeechStarted(at_ms=frame_start)]
 
         self._turn.append(frame)
+        events: list[Event] = []
         if loud:
             self._last_loud_end_ms, self._last_loud_index = self._now_ms, len(self._turn) - 1
             self._hinted = False  # the speaker carried on
+            self._loud_ms += self.frame_ms
+            if not self._confirmed and self._loud_ms >= self.confirm_ms:
+                self._confirmed = True
+                events.append(SpeechConfirmed(at_ms=self._now_ms))
+        if events:
+            return events
         quiet_ms = self._now_ms - self._last_loud_end_ms
         if quiet_ms >= self.pause_ms:
             return [self._finish("pause")]

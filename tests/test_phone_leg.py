@@ -294,3 +294,31 @@ async def test_the_start_of_speech_is_passed_on_too():
     leg = PhoneLeg(send, on_turn=handler)
     await leg._detected([SpeechStarted(at_ms=0)])
     assert events == ["SpeechStarted"]
+
+
+async def test_a_short_loud_bump_while_we_play_does_not_cut_the_translation_off():
+    # Call 12: a blip as the reply began stopped it after 0.2 s (logged "interruptions 1").
+    wire = Wire()
+    leg = PhoneLeg(wire.send)
+    await leg.handle(start_message())
+    await feed(leg, silence(400))
+    await leg.play(b"\x00\x10" * 16000, 16000)
+    await feed(leg, speech(100) + silence(600))  # a bump on the line, loud enough to pass
+    assert wire.events("clear") == [] and leg.playing and leg.barge_ins == 0
+
+
+async def test_after_an_interruption_the_echo_of_what_already_played_is_not_a_sentence():
+    # Call 12: the 0.2 s that had played came back through the mic and became "Crossline."
+    turns = []
+
+    async def on_turn(turn):
+        if isinstance(turn, TurnEnded):
+            turns.append(turn)
+
+    leg = PhoneLeg(Wire().send, on_turn=on_turn)
+    await leg.handle(start_message())
+    await feed(leg, silence(400))
+    await leg.play(b"\x00\x10" * 16000, 16000)
+    await leg.clear()  # interrupted
+    await feed(leg, speech(450, amplitude=ECHO) + silence(800))
+    assert turns == []

@@ -5,8 +5,8 @@ Outgoing:  speech (any rate) -> resample to 8 kHz -> mu-law -> 20 ms media messa
 
 Twilio echoes each mark back once the audio before it has actually been played,
 so `playing` is true exactly while the caller can still hear our audio. If the
-caller starts speaking while we're playing, we send "clear" so Twilio drops the
-rest (barge-in).
+caller talks over us (0.3 s of real speech, not a click or a breath) while we're
+playing, we send "clear" so Twilio drops the rest (barge-in).
 
 Echo guard: a phone's microphone often picks up its own speaker, so our audio
 comes back to us, quieter. While we play (and for a short tail after), sound
@@ -25,6 +25,7 @@ from crossline.audio.resample import StreamingResampler
 from crossline.telephony import twilio
 from crossline.turn.detector import (
     NoiseIgnored,
+    SpeechConfirmed,
     SpeechStarted,
     TurnDetector,
     TurnEnded,
@@ -170,10 +171,11 @@ class PhoneLeg:
 
     async def _detected(self, events) -> None:
         for event in events:
-            if isinstance(event, SpeechStarted):
+            if isinstance(event, SpeechConfirmed):
                 if self.playing and self.interruptible:
                     await self.clear()
                     self.barge_ins += 1
+            elif isinstance(event, SpeechStarted):
                 if self._on_turn:
                     await self._on_turn(event)  # e.g. to warm connections early
             elif isinstance(event, (TurnEnded, TurnMayEnd)) and self._on_turn:
@@ -224,6 +226,8 @@ class PhoneLeg:
         if self.stream_sid is not None:
             await self._send(twilio.clear_message(self.stream_sid))
         self._pending_marks.clear()
+        # What already played can still come back through the phone's mic.
+        self._echo_tail_left_ms = self.echo_tail_ms
         # Drop the rest of a stream; its owner sees stream_chunk return False and
         # releases the leg with end_stream.
         self._stream_open, self._streaming, self._stream_buffer = False, False, b""
