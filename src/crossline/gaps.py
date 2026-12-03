@@ -82,7 +82,7 @@ def reply_gaps(spoke: list[tuple[float, float]], heard: list[tuple[float, float]
     heard = sorted(heard)
     turns: list[tuple[float, float]] = []
     for start, end in sorted(spoke):
-        if turns and not any(turns[-1][1] < h < start for h, _ in heard):
+        if turns and not any(turns[-1][0] < h < start for h, _ in heard):
             turns[-1] = (turns[-1][0], end)  # nothing came back yet: still the same turn
         else:
             turns.append((start, end))

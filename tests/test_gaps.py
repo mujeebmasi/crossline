@@ -78,3 +78,11 @@ def test_a_sentence_with_no_reply_before_the_next_one_joins_it():
 
 def test_nothing_heard_after_the_last_sentence_is_no_gap():
     assert reply_gaps(spoke=[(0.0, 1.0)], heard=[]) == []
+
+
+def test_a_reply_that_overlapped_the_end_of_a_turn_still_separates_it_from_the_next():
+    # Call 13: they said a word just as the reply began; the next sentence is a new turn.
+    gaps = reply_gaps(
+        spoke=[(13.1, 16.2), (17.2, 17.9), (21.6, 23.0)], heard=[(17.6, 19.1), (24.2, 26.9)]
+    )
+    assert [(g.spoke_from, g.heard_at) for g in gaps] == [(21.6, 24.2)]
