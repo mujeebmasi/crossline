@@ -50,6 +50,7 @@ from crossline.providers.registry import create
 from crossline.telephony import twilio
 from crossline.telephony.leg import PIPELINE_RATE, PhoneLeg
 from crossline.telephony.twilio_rest import TwilioClient
+from crossline.telephony.twilio_signature import valid_twilio_signature
 from crossline.telephony.twilio_token import voice_token
 from crossline.turn.detector import TurnDetector
 
@@ -134,6 +135,20 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
         return f"https://{host}"
 
+    async def from_twilio(request: Request) -> bool:
+        """True if Twilio signed this webhook (or there's no auth token to check with)."""
+        if not (settings.verify_twilio_signatures and settings.twilio_auth_token):
+            return True
+        url = public_base(request) + request.url.path
+        if request.url.query:
+            url += "?" + request.url.query
+        form = {key: str(value) for key, value in (await request.form()).items()}
+        signature = request.headers.get("x-twilio-signature")
+        if valid_twilio_signature(settings.twilio_auth_token, url, form, signature):
+            return True
+        log.warning("refused an unsigned or wrongly signed request to %s", request.url.path)
+        return False
+
     def stream_url(base: str) -> str:
         return base.replace("https://", "wss://").replace("http://", "ws://") + "/twilio/stream"
 
@@ -198,7 +213,9 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         return {"stored": bool(text)}
 
     @app.post("/twilio/call-status")
-    async def twilio_call_status(request: Request) -> dict:
+    async def twilio_call_status(request: Request):
+        if not await from_twilio(request):
+            return Response("Forbidden", status_code=403)
         bridge = app.state.bridges.get(request.query_params.get("bridge"))
         role = request.query_params.get("role")
         if bridge is not None and role in ("agent", "caller"):
@@ -208,6 +225,8 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
 
     @app.post("/twilio/voice")
     async def twilio_voice(request: Request) -> Response:
+        if not await from_twilio(request):
+            return Response("Forbidden", status_code=403)
         base = public_base(request)
         form = await request.form()
         log.info(

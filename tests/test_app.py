@@ -61,6 +61,7 @@ BRIDGE = dict(
     twilio_auth_token="t",
     twilio_number="+15550001111",
     public_url="https://example.ngrok.app",
+    verify_twilio_signatures=False,  # the tests below sign their own requests
 )
 
 
@@ -390,3 +391,52 @@ def test_with_detection_off_every_call_stays_in_the_source_language():
     client.post("/twilio/voice", data={"From": "+9198"})
     (bridge,) = app.state.bridges.values()
     assert bridge.language.current == "te" and not bridge.language.follow
+
+
+# --- Twilio request signatures ----------------------------------------------
+
+
+def signed(path: str, form: dict, token: str = "t") -> dict:
+    from crossline.telephony.twilio_signature import twilio_signature
+
+    return {"X-Twilio-Signature": twilio_signature(token, "https://example.ngrok.app" + path, form)}
+
+
+def test_an_unsigned_incoming_call_is_refused_and_no_one_is_phoned():
+    client, app, placed = bridge_client(verify_twilio_signatures=True)
+    response = client.post("/twilio/voice", data={"From": "+911234"})
+    assert response.status_code == 403
+    assert app.state.bridges == {} and placed == []
+
+
+def test_a_wrongly_signed_call_is_refused():
+    client, app, placed = bridge_client(verify_twilio_signatures=True)
+    form = {"From": "+911234"}
+    response = client.post("/twilio/voice", data=form, headers=signed("/twilio/voice", form, "x"))
+    assert response.status_code == 403 and placed == []
+
+
+def test_a_call_signed_by_twilio_goes_through():
+    client, app, placed = bridge_client(verify_twilio_signatures=True)
+    form = {"From": "+911234", "CallSid": "CA1"}
+    response = client.post("/twilio/voice", data=form, headers=signed("/twilio/voice", form))
+    assert (
+        response.status_code == 200 and '<Parameter name="role" value="caller"/>' in response.text
+    )
+    assert wait_for(lambda: placed)
+
+
+def test_call_status_must_be_signed_too_with_its_query_string():
+    client, app, _ = bridge_client(verify_twilio_signatures=True)
+    form = {"From": "+911234"}
+    client.post("/twilio/voice", data=form, headers=signed("/twilio/voice", form))
+    (bridge_id,) = app.state.bridges
+    path = f"/twilio/call-status?bridge={bridge_id}&role=agent"
+    status = {"CallStatus": "no-answer"}
+    assert client.post(path, data=status).status_code == 403
+    assert client.post(path, data=status, headers=signed(path, status)).status_code == 200
+    assert app.state.bridges[bridge_id].unanswered == "agent"
+
+
+def test_without_an_auth_token_there_is_nothing_to_check_against():
+    assert client().post("/twilio/voice", data={"From": "+91"}).status_code == 200

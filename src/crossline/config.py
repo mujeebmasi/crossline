@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     agent_number: str | None = None  # e.g. "+9198xxxxxxxx" (on a Twilio trial: a verified number)
     twilio_account_sid: str | None = None
     twilio_auth_token: str | None = None
+    # Refuse Twilio webhooks that aren't signed with the auth token, so nobody who
+    # finds the public URL can fake a call (and make Crossline phone the agent).
+    verify_twilio_signatures: bool = True
     twilio_number: str | None = None  # your Twilio number, used as caller ID for the agent call
     # Browser agent console (GET /agent): set agent_number to "client:agent" and give
     # a Twilio API key (Console -> API keys); the agent then answers in a browser.
