@@ -1,182 +1,112 @@
 # Crossline
 
 [![CI](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml/badge.svg)](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+![Tests: 215](https://img.shields.io/badge/tests-215%20passing-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**Live translated handoff from voice AI agents to human agents.**
+**A live phone interpreter for the moment an AI voice agent hands a caller to a human.**
+The caller keeps speaking their Indian language. The support agent hears English and replies in English.
 
-When a voice AI agent (for example a [Bolna](https://www.bolna.ai) agent)
-transfers a caller who speaks an Indian language (any of Sarvam's ten: Hindi,
-Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia)
-to a human who only speaks English,
-Crossline briefs the human from the agent's transfer summary, then translates
-both ways, live, on an ordinary phone call. No app on either side.
+![How Crossline works](docs/architecture.png)
 
+## The problem
+Voice AI agents (like [Bolna](https://www.bolna.ai)'s) answer most customer calls in Indian languages, but some calls still need a person. When the AI transfers the call and the human doesn't speak the caller's language, the hand-off breaks. Support teams can't staff every language on every shift.
+
+**Crossline joins the call at the transfer and translates both ways, live, on an ordinary phone call.** Before the two are connected, the agent hears the AI's summary of the call in English. No app on either side.
+
+## Results
+| | |
+|---|---|
+| Caller → agent (their language → English) | **0.75 s** median, from the caller stopping to the agent hearing English (first real call: 2.17 s) |
+| Agent → caller (English → their language) | **1.56 s** median |
+| Real Bolna hand-off | Works end to end: summary webhook → transfer → live translation; the call reached Crossline 5.7 s after the summary |
+| Languages | **10 Indian languages** (Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia); Telugu, Hindi and Tamil tested end to end |
+| Spoken numbers | **8 / 8** right (order and phone numbers, rupees, kilos, days, a time) |
+| Tests | **215**, all with fake providers (free), CI on every push |
+
+Medians over each call's sentences, from Crossline's per-stage timing log. Robot calls (two simulated phones, real Sarvam models); real phone calls add about 0.1–0.3 s of network. Every call is written up, with what changed before it, in the [project website](web/)'s call log.
+
+## How a hand-off works
+1. The caller talks to **Bolna's AI agent** and asks for a person.
+2. **Bolna sends Crossline a summary** of the call (pre-call webhook) and **transfers** the call to Crossline's **Twilio** number.
+3. **Crossline answers**, picks the caller's language from the summary, plays "please wait" in that language, and **phones the English-speaking agent**.
+4. The agent hears the summary in English, then the two talk. Every sentence is translated when the speaker pauses and spoken on the other line.
+5. If the caller switches language, the replies switch too. When either hangs up, the other side is hung up.
+
+[Every part inside Crossline](docs/architecture-detailed.png) · [Run a real call](docs/run-a-real-call.md)
+
+## How a sentence is translated
 ```
-Caller ⇄ Voice AI agent (the caller's language)
-   │  "I want to talk to a person"  →  transfer + summary
-   ▼
-Caller ⇄ Crossline ⇄ Human agent (English)
-          │  briefs the agent: "Reason: late order. Ordered 10 days ago."
-          │  the caller's language → English speech, and back
+caller's phone ─ Twilio Media Stream (WebSocket, 8 kHz μ-law, 20 ms frames)
+  → PhoneLeg: decode, echo guard, resample to 16 kHz
+  → TurnDetector: sentence over after 0.5 s of quiet (work starts at 0.2 s)
+  → Sarvam Saaras: speech → English text (one step) + the language it heard
+  → Sarvam Bulbul: English voice, streamed back as phone audio
+  → agent's PhoneLeg: 20 ms frames + a mark → Twilio → agent's phone
 ```
+The other direction adds one step: Sarvam **Mayura** translates the agent's English into the caller's language. That step (~0.7 s) is why it is slower.
 
-## Why
-Voice AI agents handle most calls, but some still need a person. On a
-transfer the AI agent leaves the call, and if the human doesn't speak the
-caller's language the handoff fails. Indian support teams can't staff every
-language on every shift. Crossline lets one English-speaking team take
-transfers in any language the providers support.
+**What makes it fast:** a one-step speech-to-English model, a streamed voice (first audio in ~0.25 s whatever the length), an early start 0.3 s before the turn officially ends, and one warm HTTPS connection to Sarvam.
 
-## What it does
-- **Briefing:** the human hears a short summary of the AI conversation before
-  the caller is connected (from Bolna's pre-transfer webhook; matched to the
-  call by number, else by timing, because transferred calls show the AI
-  agent's number).
-- **Live translation both ways**, turn by turn, over Twilio Media Streams
-  (8 kHz μ-law).
-- **Turn detection** tuned for phone audio: a rolling noise floor, a 0.5 s end
-  pause, pre-roll so first syllables aren't lost, and a 15 s maximum turn.
-- **Barge-in:** if someone talks over a translation, Twilio is told to drop
-  the rest ("clear"), and marks track exactly what each side heard.
-- **Hold message** in the caller's language while the agent's phone rings;
-  anything the caller says meanwhile is translated once the agent joins.
-- **Unanswered calls:** if the agent is busy or doesn't answer within 30 s,
-  the caller is told in their language and the call ends cleanly.
-- **Swappable providers:** speech-to-text, translation and text-to-speech
-  are picked by name in settings (Sarvam today; fake providers for tests).
-
-## Results on real phone calls
-Twilio calls to a mobile in Hyderabad, 8 kHz audio, server on a laptop behind
-ngrok, Sarvam APIs. Time from the caller stopping to the translated speech being
-sent back, measured by Crossline's per-stage timing log:
-
-| Setup | p50 | slowest | Breakdown (typical) |
-|---|---|---|---|
-| Speech-to-text → translate → speech (Bulbul v3), language fixed to Telugu | 2.17 s | 3.45 s | 0.5 wait + 0.4 STT + 0.6 translate (one stall at 2.1 s) + 0.5 voice |
-| Speech → English in one step, language auto-detect, Bulbul v4 Flash | 1.40 s | 1.48 s | 0.5 wait + 0.25 STT + 0.65 voice, **but playback was cut off by echo** |
-| Same + echo guard (caller heard every sentence in full) | 1.61 s | 1.99 s | 0.5 wait + 0.3 STT + 0.75–1.2 voice (longer sentence, longer voice) |
-| **Same + streaming voice** (first words play while the rest is made; smooth) | **1.24 s** | **1.31 s** | 0.5 wait + 0.45 STT + 0.26 until the voice starts, whatever the sentence length |
-
-- **Meaning kept**, including negation and numbers: "నా ఆర్డర్ ఇంకా రాలేదు" → "My order has not arrived yet."; "…four days since I placed the order…".
-- **Mixed languages:** a Hindi sentence in a "Telugu" call was mistranslated with the language fixed. With auto-detect it came out right ("Have you eaten food?").
-- **Echo:** on one call the translations were cut off after the first word. The phone's mic picked up its own speaker, and Crossline took that for the caller interrupting. An echo guard fixed it: quiet sound during and just after playback is ignored, and loud speech still interrupts.
-- **Accuracy is not perfect:** on the latest call, one of three sentences was translated wrong (cause still being checked).
-- **Next:** a smarter end-of-turn wait (0.5 s of the remaining 1.24 s), and saving test-call audio so wrong translations can be replayed and checked.
-
-## Architecture: who does what
-
-![How Crossline works: the caller, Bolna, Twilio, Crossline, Sarvam and the support agent, with the 4 steps of a hand-off](docs/architecture.png)
-
-Every part inside Crossline: [detailed architecture](docs/architecture-detailed.png). Both are drawn by scripts in `scripts/`. The same flow as a chart:
-
-```mermaid
-flowchart TD
-    caller["📱 Caller<br/>speaks one of 10 Indian languages"]
-    bolna["🤖 Bolna AI agent<br/>talks first, in the caller's language"]
-    twilio["☎️ Twilio<br/>phone number + live call audio"]
-    ngrok["🌐 ngrok<br/>public address for the laptop"]
-    crossline["🧩 Crossline<br/>the interpreter in the middle"]
-    sarvam["🗣️ Sarvam AI<br/>Saaras: speech → text<br/>Mayura: translate<br/>Bulbul: text → speech"]
-    agent["🎧 Human agent<br/>speaks English"]
-
-    caller -->|"1 · calls customer care"| bolna
-    bolna -->|"2 · summary of the chat"| ngrok
-    bolna -->|"3 · transfers the call"| twilio
-    twilio <-->|"4 · call events + live audio"| ngrok
-    ngrok <--> crossline
-    crossline -->|"5 · phone the agent"| twilio
-    twilio <-->|"6 · caller's call"| caller
-    twilio <-->|"6 · agent's call"| agent
-    crossline <-->|"7 · each finished sentence"| sarvam
-```
-
-**The flow in plain words:**
-1. **The caller phones customer care** and talks to **Bolna's AI agent** in their language.
-2. When they ask for a person, **Bolna sends Crossline a short summary** of the conversation (a "pre-call webhook").
-3. **Bolna transfers the call** to Crossline's **Twilio phone number**.
-4. **Twilio asks Crossline what to do.** During development, Crossline runs on a laptop, and **ngrok** gives it a public internet address Twilio can reach.
-5. **Crossline puts the caller on hold** (a "please wait" message in their language) and asks Twilio to **phone the English-speaking agent**.
-6. **Twilio streams both calls' live audio** to Crossline and plays back whatever Crossline sends.
-7. **Crossline waits for a finished sentence** (a short pause), then sends it to **Sarvam**:
-   - caller → agent: speech straight to English text, in one step
-   - agent → caller: English text, then translated into the caller's language
-   **Sarvam's Bulbul turns the translation into speech**, and Crossline plays it to the other person. The agent first hears the **briefing** from step 2.
-
-**Who's who:**
-| Piece | What it is | Its job here |
-|---|---|---|
-| **Bolna** | Voice AI platform (YC F25) | The AI agent that talks first, then hands over with a summary |
-| **Twilio** | Phone network for programs | Phone numbers, placing and receiving calls, live audio streams |
-| **ngrok** | Secure tunnel | A public address for the laptop during development (a server in Mumbai later) |
-| **Sarvam** | Indian speech AI | Understanding speech (Saaras), translating (Mayura), speaking (Bulbul) |
-| **Crossline** | This project | The interpreter in the middle: turns, translation order, briefing, hang-ups, timing |
-
-**A few technical facts:**
-- **Phone audio** is 8 kHz μ-law, in 20 ms frames, sent as base64 inside JSON over a WebSocket (Twilio Media Streams). Crossline resamples it to 16 kHz for Sarvam and back to 8 kHz for the phone.
-- **Hub and spoke:** Sarvam, Twilio and Bolna only talk to Crossline, never to each other, so any one of them can be swapped by changing a setting.
-- **Turn detection:** a sentence ends after 0.5 s of quiet. Under 0.4 s of sound is ignored as noise, and a turn is cut at 15 s.
-- **Echo guard:** while Crossline is speaking (and 0.5 s after), quiet sound from that phone counts as its own echo and is ignored; loud speech still interrupts.
-- **Marks:** Twilio confirms when audio has actually been heard, so Crossline knows when to hang up after a message, and what to drop when someone interrupts.
-- **Every sentence is timed by stage** (wait, speech-to-text, translate, voice), with a p50/p90 summary per call. That's where the numbers in "Results" come from.
-- **Unanswered calls:** if the agent doesn't answer within 30 s or is busy, the caller hears a "no one is available" message in their language and the call ends cleanly.
-- **Following the caller's language:** a call starts in the language of Bolna's summary (Bolna writes it in the caller's language) and switches when the caller speaks at least a second of another Indian language; short words like "OK" never switch it. The language comes back with each speech-to-text reply, so following it costs no extra request. Tested on robot calls in Telugu, Hindi (switching from Telugu) and Tamil (started from a Tamil summary).
+**What makes it work on real phones:**
+- an **echo guard**, so the phone hearing its own speaker never cuts off a translation;
+- **barge-in**: talking over a translation stops it;
+- **marks**, so Crossline knows what each person has actually heard;
+- a **hold message** and clean hang-ups when someone doesn't answer;
+- **signed-webhook checks**, so nobody can fake a call.
 
 ## Inside Crossline
-```
-Twilio call ──WebSocket──▶ PhoneLeg ──▶ TurnDetector ──▶ Interpreter ──▶ ChainedPipeline
- (μ-law 8 kHz)            decode +       VAD + pauses     in order,        STT → translate → TTS
-                          resample                       with timings      (each step timed)
-                                                                  │
-            the other person's PhoneLeg ◀── 20 ms μ-law frames + mark ◀──┘
-```
-A `Bridge` joins two legs (caller and agent) with one pipeline per direction.
-See [docs/run-a-real-call.md](docs/run-a-real-call.md) for the call flow with
-Twilio and Bolna.
-
-| Part | Where |
+| Module | Job |
 |---|---|
-| μ-law codec (matches `audioop` on all 65,536 values), streaming resampler | `src/crossline/audio/` |
-| Provider interfaces, registry, Sarvam and fake providers | `src/crossline/providers/` |
-| Speech-to-text → translate → speech, with per-step timings | `src/crossline/pipeline/chained.py` |
-| Voice activity and turn detection | `src/crossline/turn/` |
-| Twilio Media Streams protocol, phone leg, REST client | `src/crossline/telephony/` |
-| Bridge (two legs, briefing, hold, hang-ups, unanswered calls) | `src/crossline/bridge.py` |
-| Web server (Twilio webhooks, Bolna webhook, call status) | `src/crossline/app.py` |
+| `app.py` | FastAPI: Bolna and Twilio webhooks, the call-audio WebSocket, the browser agent console |
+| `bridge.py` | One call between two people: hold message, briefing, two interpreters, language, hang-ups |
+| `interpreter.py` | One per direction: sentences in order, early start, streamed voice, per-stage timings |
+| `pipeline/chained.py` | Speech-to-text → translate → text-to-speech (translation skipped when already English) |
+| `turn/` | Voice activity and end-of-turn detection |
+| `telephony/` | Twilio stream protocol, phone leg, REST client, signatures, browser tokens |
+| `providers/` | Interfaces for each step, Sarvam implementations, fakes for tests, a registry |
+| `languages.py`, `messages.py` | Following the caller's language; hold messages in every language |
+| `audio/` | μ-law codec, WAV, streaming resampler |
 
-## Try it
+## Tech stack
+**Python** (asyncio) · **FastAPI** + uvicorn · websockets · httpx · numpy + soxr · **Twilio** (Programmable Voice, Media Streams, Voice SDK) · **Sarvam AI** (Saaras v4, Mayura, Bulbul v4 Flash) · **Bolna** (Transfer Call, pre-call webhook) · pytest · ruff · uv · GitHub Actions · Next.js (website)
+
+## Run it
 Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
-
 ```bash
 git clone https://github.com/mujeebmasi/crossline && cd crossline
 uv sync
-uv run pytest            # all tests use fake providers: free, no keys needed
+uv run pytest                                   # 215 tests, fake providers: free, no keys
+uv run python scripts/robot_call.py --fake      # a two-person call between two robot phones, free
 ```
-
-Translate one sentence with Sarvam (needs `SARVAM_API_KEY` in `.env`, about ₹1):
+With a Sarvam key in `.env` (see [.env.example](.env.example)):
 ```bash
-uv run python -m crossline.demo --say "నా ఆర్డర్ ఇంకా రాలేదు" --source te --target en
+uv run python -m crossline.demo --say "నా ఆర్డర్ ఇంకా రాలేదు" --source te --target en   # one sentence, about ₹1
+uv run python scripts/robot_call.py --caller-language ta                            # robot call in Tamil, a few rupees
 ```
-
-Real phone calls (Twilio + ngrok; one phone, two phones, or one phone plus
-the **browser agent console** at `/agent`; and the Bolna transfer set-up): [docs/run-a-real-call.md](docs/run-a-real-call.md). All settings are
-explained in [.env.example](.env.example).
+Real phone calls (Twilio + ngrok: one phone, two phones, or a phone and the browser agent console), and the Bolna transfer set-up: [docs/run-a-real-call.md](docs/run-a-real-call.md).
 
 ## Design choices
-- **Hub and spoke:** every provider talks only to Crossline, so one can be
-  swapped without touching the others, and one place records timings.
-- **Stage-by-stage timings** on every turn, because latency work starts with
-  knowing where the time goes.
-- **Skip work when possible:** if speech-to-text already outputs the target
-  language, the translate step is skipped; silence and short noises (under
-  0.4 s) never reach a paid provider.
-- **Tests never call paid APIs:** fake providers, simulated Twilio streams, and
-  a guard that keeps a developer's `.env` out of the test run.
+- **A chained pipeline, not one speech-to-speech model:** every step is visible, timed and swappable, and numbers stay exact.
+- **English as the hub:** a one-step model from any Indian language into English, and 20 directions to test instead of 110.
+- **Hub and spoke:** Bolna, Twilio and Sarvam only talk to Crossline, so any one can be replaced by a setting.
+- **Measure first:** every sentence logs each stage's time, and every call logs p50/p90.
+- **Tests never spend money:** fake providers, simulated Twilio streams, robot calls before real ones.
+
+## Production notes
+Today it's one server (laptop + ngrok) with no database, because each call is self-contained. For production:
+- host it in Mumbai, near Sarvam and the callers;
+- use **Redis** for state shared between servers (Bolna's summaries);
+- use **Postgres** for companies, agents and call records;
+- keep secrets in a secrets manager;
+- route agents through the company's queue (e.g. Twilio TaskRouter or its contact-centre software);
+- mask phone numbers in logs.
 
 ## Roadmap
-- Shorter end-of-turn wait and streaming speech-to-text, toward ~0.8 s.
-- Plivo as a second telephony provider.
-- Call records (Postgres), a call debug page, and a deploy in Mumbai.
-- An evaluation set of Telugu/Hindi calls (numbers, negation) replayed in CI.
+- A faster English → caller path, and a smarter end-of-turn model to shrink the 0.5 s wait.
+- Native-speaker checks for the 7 untested languages.
+- Call records and a debug page; a cloud deploy in Mumbai.
 
 ## License
 MIT

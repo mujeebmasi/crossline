@@ -96,6 +96,6 @@ export const NUMBERS = [
 ];
 
 // The repo on 2 Dec.
-export const PROJECT = { tests: 182, commits: 56, codeLines: 2358, testLines: 2346, handoffSeconds: 5.7 };
+export const PROJECT = { tests: 215, commits: 69, codeLines: 2598, testLines: 2663, handoffSeconds: 5.7 };
 
 export const REPO_URL = 'https://github.com/mujeebmasi/crossline';
