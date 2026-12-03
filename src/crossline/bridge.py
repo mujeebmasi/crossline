@@ -16,8 +16,9 @@ import time
 from collections.abc import Awaitable, Callable
 
 from crossline.interpreter import Interpreter, TurnRecord
-from crossline.languages import script_language
-from crossline.pipeline.chained import ChainedPipeline
+from crossline.languages import CallLanguage, script_language
+from crossline.messages import Messages
+from crossline.pipeline.chained import ChainedPipeline, TurnResult
 from crossline.providers.base import ProviderError, TextToSpeech
 from crossline.telephony.leg import PhoneLeg
 from crossline.turn.detector import TurnEnded, TurnMayEnd
@@ -25,6 +26,13 @@ from crossline.turn.detector import TurnEnded, TurnMayEnd
 log = logging.getLogger("crossline.bridge")
 
 HangUp = Callable[[str], Awaitable[None]]
+
+
+def _as_messages(message: str | Messages | None) -> Messages | None:
+    if isinstance(message, str):
+        return Messages.fixed(message) if message else None
+    return message
+
 
 # Final Twilio call statuses that mean the person never joined.
 UNANSWERED = {"busy", "no-answer", "failed", "canceled"}
@@ -37,18 +45,23 @@ class Bridge:
         caller_to_agent: ChainedPipeline,
         agent_to_caller: ChainedPipeline,
         briefing: str | None = None,
-        hold_message: str | None = None,
+        hold_message: str | Messages | None = None,
         hang_up: HangUp | None = None,
-        unavailable_message: str | None = None,
+        unavailable_message: str | Messages | None = None,
         caller_unreachable_message: str | None = None,
         play_wait_s: float = 10.0,
         stream_voice: bool = False,  # translations play piece by piece as they're made
+        language: CallLanguage | None = None,  # the caller's language; fixed if not given
     ) -> None:
         self.id = bridge_id
         self.stream_voice = stream_voice
         self.caller_to_agent, self.agent_to_caller = caller_to_agent, agent_to_caller
-        self.briefing, self.hold_message, self._hang_up = briefing, hold_message, hang_up
-        self.unavailable_message = unavailable_message  # to the caller, in their language
+        self.briefing, self._hang_up = briefing, hang_up
+        # Said to the caller in their language (a plain string is said as it is).
+        self.hold_message = _as_messages(hold_message)
+        self.unavailable_message = _as_messages(unavailable_message)
+        self.language = language or CallLanguage(agent_to_caller.target, follow=False)
+        agent_to_caller.target = self.language.current  # replies go out in it
         self.caller_unreachable_message = caller_unreachable_message  # to the agent
         self.play_wait_s = play_wait_s
         self.caller: PhoneLeg | None = None
@@ -83,10 +96,9 @@ class Bridge:
             self.caller = leg
             leg.set_turn_handler(self._caller_turn)
             if self.agent is None and self.hold_message:
+                text = await self.hold_message.get(self.language.current)
                 tts = self.agent_to_caller.tts
-                await self._speak(
-                    leg, tts, self.hold_message, self.agent_to_caller.target, unless_closing=True
-                )
+                await self._speak(leg, tts, text, self.language.current, unless_closing=True)
         elif role == "agent":
             self.agent = leg
             leg.set_turn_handler(self._agent_turn)
@@ -114,6 +126,7 @@ class Bridge:
             output=self.agent,
             name=f"bridge {self.id} caller_to_agent",
             stream_voice=self.stream_voice,
+            on_understood=self._caller_understood,
         )
         self._to_caller = Interpreter(
             self.agent_to_caller,
@@ -129,6 +142,13 @@ class Bridge:
         for turn, said_at in waiting:
             await self._to_agent.on_turn(turn, detected_at=said_at, held=True)
         log.info("bridge %s connected (%d waiting turns)", self.id, len(waiting))
+
+    def _caller_understood(self, result: TurnResult, turn: TurnEnded) -> None:
+        """Follow the caller: a clear turn in another Indian language switches the
+        language the agent's replies are spoken in, from the next reply on."""
+        if self.language.heard(result.detected, turn.speech_ms):
+            self.agent_to_caller.target = self.language.current
+            log.info("bridge %s: replies now in %s", self.id, self.language.current)
 
     async def _speak(
         self,
@@ -209,7 +229,9 @@ class Bridge:
 
     async def _tell_and_hang_up(self, leg: PhoneLeg) -> None:
         if leg is self.caller:
-            pipeline, text = self.agent_to_caller, self.unavailable_message
+            pipeline = self.agent_to_caller
+            messages = self.unavailable_message
+            text = await messages.get(self.language.current) if messages else None
         else:
             pipeline, text = self.caller_to_agent, self.caller_unreachable_message
         if text:

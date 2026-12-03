@@ -1,6 +1,7 @@
 """End to end through the web server with fake providers: Twilio's webhook gets
 TwiML, and a simulated call's speech comes back translated as Twilio audio."""
 
+import asyncio
 import json
 import time
 from urllib.parse import parse_qs
@@ -119,7 +120,8 @@ def test_agent_no_answer_reaches_the_bridge():
     client.post("/twilio/voice", data={"From": "+911234"})
     (bridge_id,) = app.state.bridges
     bridge = app.state.bridges[bridge_id]
-    assert bridge.unavailable_message.startswith("క్షమించండి")  # Telugu default
+    telugu = asyncio.run(bridge.unavailable_message.get("te"))
+    assert telugu.startswith("క్షమించండి")  # Telugu written out
     response = client.post(
         f"/twilio/call-status?bridge={bridge_id}&role=agent", data={"CallStatus": "no-answer"}
     )
@@ -368,3 +370,23 @@ def test_early_start_is_on_by_default_and_can_be_turned_off(caplog):
 
     assert "early start" in demo_call()
     assert "early start" not in demo_call(early_start_ms=0)
+
+
+def test_a_call_starts_in_the_language_of_bolnas_summary():
+    client, app, _ = bridge_client(detect_caller_language=True)
+    client.post(
+        "/bolna/pre-transfer",
+        json={"summary": "வாடிக்கையாளரின் ஆர்டர் தாமதமாகிறது.", "user_number": "+919811111111"},
+    )
+    client.post("/twilio/voice", data={"From": "+919811111111"})
+    (bridge,) = app.state.bridges.values()
+    assert bridge.language.current == "ta" and bridge.language.follow
+    assert bridge.agent_to_caller.target == "ta"
+
+
+def test_with_detection_off_every_call_stays_in_the_source_language():
+    client, app, _ = bridge_client()
+    client.post("/bolna/pre-transfer", json={"summary": "வாடிக்கையாளர்", "user_number": "+9198"})
+    client.post("/twilio/voice", data={"From": "+9198"})
+    (bridge,) = app.state.bridges.values()
+    assert bridge.language.current == "te" and not bridge.language.follow

@@ -2,6 +2,8 @@
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from crossline.messages import HOLD_EN, UNAVAILABLE_EN
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CROSSLINE_", env_file=".env", extra="ignore")
@@ -9,7 +11,7 @@ class Settings(BaseSettings):
     stt: str = "fake"  # e.g. "sarvam" or "sarvam-translate"
     translator: str = "fake"  # e.g. "sarvam"
     tts: str = "fake"  # e.g. "sarvam"
-    source_language: str = "te"
+    source_language: str = "te"  # the caller's language when nothing says otherwise
     target_language: str = "en"
     public_url: str | None = None  # e.g. "https://abc.ngrok-free.app"; used to build the stream URL
 
@@ -23,8 +25,9 @@ class Settings(BaseSettings):
     twilio_api_key_sid: str | None = None  # "SK..."
     twilio_api_key_secret: str | None = None
     caller_stt: str | None = None  # optional override for the caller -> agent direction
-    # Let speech-to-text detect the caller's language (callers mix Telugu, Hindi and
-    # Urdu). Replies to the caller are still spoken in source_language.
+    # Follow the caller: speech-to-text detects their language, each call starts
+    # in the language of Bolna's summary and switches when the caller speaks
+    # another Indian language. Off: the caller is always spoken to in source_language.
     detect_caller_language: bool = False
     # Play the translated voice piece by piece as it's made (Sarvam streaming),
     # instead of waiting for the whole clip.
@@ -34,12 +37,11 @@ class Settings(BaseSettings):
     # if the speaker carries on. Saves up to ~300 ms a turn; mid-sentence pauses
     # cost a few extra Sarvam requests. 0 turns it off.
     early_start_ms: int = 200
-    # Played to the caller (in their language) while the agent's phone rings.
-    # Native speakers: please check this sentence.
-    hold_message: str | None = "దయచేసి వేచి ఉండండి, మిమ్మల్ని మా బృందంతో కలుపుతున్నాము."
-    # Played to the caller (in their language) if the agent is busy, doesn't answer
-    # or the call fails; then the caller is hung up. Native speakers: please check.
-    unavailable_message: str | None = "క్షమించండి, ప్రస్తుతం ఎవరూ అందుబాటులో లేరు. మేము మీకు తిరిగి కాల్ చేస్తాము."
+    # Played to the caller while the agent's phone rings, and if the agent is busy
+    # or doesn't answer (then the caller is hung up). Written in English; the caller
+    # hears them in their language (Telugu and Hindi written out, others translated).
+    hold_message: str | None = HOLD_EN
+    unavailable_message: str | None = UNAVAILABLE_EN
     # Played to the agent (in their language) if the caller can't be reached
     # (only when Crossline phones the caller itself, with POST /bridge/start).
     caller_unreachable_message: str | None = "Sorry, the caller couldn't be reached. Goodbye."

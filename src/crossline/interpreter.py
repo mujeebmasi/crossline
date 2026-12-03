@@ -17,9 +17,10 @@ import contextlib
 import logging
 import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from crossline.pipeline.chained import ChainedPipeline, Timings
+from crossline.pipeline.chained import ChainedPipeline, Timings, TurnResult
 from crossline.providers.base import ProviderError
 from crossline.telephony.leg import PhoneLeg
 from crossline.turn.detector import TurnEnded, TurnMayEnd
@@ -117,8 +118,12 @@ class Interpreter:
         output: PhoneLeg,
         name: str = "turns",
         stream_voice: bool = False,  # play the voice piece by piece as it's made
+        # Told about each understood turn, before its voice is made (e.g. to follow
+        # the language the caller speaks).
+        on_understood: Callable[[TurnResult, TurnEnded], None] | None = None,
     ) -> None:
         self.pipeline, self.output, self.name = pipeline, output, name
+        self.on_understood = on_understood
         self.stream_voice = stream_voice
         self.records: list[TurnRecord] = []
         self.errors: list[str] = []
@@ -188,6 +193,8 @@ class Interpreter:
         queue_ms = _ms_since(detected_at)
         head_start_ms = round((detected_at - early.started) * 1000, 1) if early else 0.0
         result = await self._understand(turn, early)
+        if self.on_understood is not None:
+            self.on_understood(result, turn)
         if self.stream_voice:
             if not result.translated_text:
                 return  # no words were heard

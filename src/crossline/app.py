@@ -36,6 +36,14 @@ from crossline.bridge import Bridge
 from crossline.briefings import BriefingStore, briefing_from_webhook
 from crossline.config import Settings
 from crossline.interpreter import Interpreter
+from crossline.languages import CallLanguage
+from crossline.messages import (
+    HOLD_EN,
+    HOLD_WRITTEN,
+    UNAVAILABLE_EN,
+    UNAVAILABLE_WRITTEN,
+    Messages,
+)
 from crossline.pipeline.chained import ChainedPipeline
 from crossline.providers import fake, sarvam  # noqa: F401  (register providers)
 from crossline.providers.registry import create
@@ -108,6 +116,17 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
     app.state.briefings = BriefingStore(settings.briefing_max_age_s)
     background: set[asyncio.Task] = set()
 
+    # Fixed messages, shared by every call so each translation is made only once.
+    translator = create("translator", settings.translator)
+
+    def messages(text: str | None, default: str, written: dict[str, str]) -> Messages | None:
+        if not text:
+            return None
+        return Messages(text, written if text == default else None, translator)
+
+    hold = messages(settings.hold_message, HOLD_EN, HOLD_WRITTEN)
+    unavailable = messages(settings.unavailable_message, UNAVAILABLE_EN, UNAVAILABLE_WRITTEN)
+
     def public_base(request: Request) -> str:
         """Where Twilio reaches this server, e.g. https://abc.ngrok-free.app."""
         if settings.public_url:
@@ -120,15 +139,19 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
 
     def new_bridge(briefing: str | None) -> Bridge:
         bridge_id = uuid.uuid4().hex[:12]
-        caller_language, agent_language = settings.source_language, settings.target_language
+        # Bolna writes its summary in the caller's language: start the call in it.
+        language = CallLanguage(
+            settings.source_language, hint=briefing, follow=settings.detect_caller_language
+        )
         bridge = Bridge(
             bridge_id,
             caller_to_agent=caller_pipeline(settings),
-            agent_to_caller=build_pipeline(settings, agent_language, caller_language),
+            agent_to_caller=build_pipeline(settings, settings.target_language, language.current),
             briefing=briefing,
-            hold_message=settings.hold_message,
+            hold_message=hold,
             hang_up=twilio_client.end_call,  # works whether the call rings or was answered
-            unavailable_message=settings.unavailable_message,
+            unavailable_message=unavailable,
+            language=language,
             caller_unreachable_message=settings.caller_unreachable_message,
             stream_voice=settings.stream_tts,
         )

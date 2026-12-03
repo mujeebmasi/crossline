@@ -350,3 +350,58 @@ async def test_an_early_start_hint_said_on_hold_is_not_kept():
     hint = TurnMayEnd(pcm16=bytes(1600), sample_rate=16000, at_ms=900)
     await bridge._caller_turn(hint)
     assert bridge._waiting == []
+
+
+# Following the caller's language.
+
+
+async def test_hold_message_and_replies_follow_the_language_of_bolnas_summary():
+    from crossline.languages import CallLanguage
+    from crossline.messages import HOLD_EN, Messages
+
+    hold = Messages(HOLD_EN, {}, FakeTranslator())
+    bridge, _, to_caller_tts = make_bridge(
+        hold_message=hold, language=CallLanguage("te", hint="ஆர்டர் தாமதம்")
+    )
+    caller, _ = await new_leg("C")
+    await bridge.attach("caller", caller)
+    assert to_caller_tts.said == [(f"[ta] {HOLD_EN}", "ta")]
+    assert bridge.agent_to_caller.target == "ta"
+
+
+async def test_a_caller_switching_to_hindi_hears_the_next_reply_in_hindi():
+    from crossline.languages import CallLanguage
+
+    bridge, _, to_caller_tts = make_bridge(language=CallLanguage("te"))
+    bridge.caller_to_agent.stt = FakeSpeechToText("naa order raaledu", detected="hi")
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    for m in media_messages(silence(300) + speech(1500) + silence(800)):
+        await caller.handle(m)
+    await bridge.drain()
+    assert bridge.language.current == "hi" and bridge.agent_to_caller.target == "hi"
+    await talk(agent)
+    await bridge.drain()
+    assert to_caller_tts.said[-1][1] == "hi"
+
+
+async def test_a_short_word_in_another_language_does_not_switch():
+    from crossline.languages import CallLanguage
+
+    bridge, _, _ = make_bridge(language=CallLanguage("te"))
+    bridge.caller_to_agent.stt = FakeSpeechToText("haan", detected="hi")
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    for m in media_messages(silence(300) + speech(500) + silence(800)):
+        await caller.handle(m)
+    await bridge.drain()
+    assert bridge.language.current == "te"
+
+
+async def test_without_a_language_the_bridge_keeps_its_pipelines_language():
+    bridge, _, _ = make_bridge()
+    assert bridge.language.current == "te" and not bridge.language.follow
