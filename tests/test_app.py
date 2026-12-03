@@ -566,3 +566,40 @@ def test_the_bridge_guards_clauses_on_the_agents_replies_when_phrases_are_on():
     client.post("/twilio/voice", data={"From": "+911234"})
     (bridge,) = app.state.bridges.values()
     assert bridge.clause_guard is False
+
+
+def test_the_agents_first_piece_has_its_own_settings():
+    from crossline.app import turn_detector
+
+    on = Settings(
+        _env_file=None,
+        agent_phrase_pause_ms=180,
+        agent_first_phrase_pause_ms=150,
+        agent_first_phrase_min_ms=400,
+    )
+    detector = turn_detector(on, role="agent")
+    assert (detector.first_phrase_pause_ms, detector.first_phrase_min_ms) == (150, 400)
+
+
+def test_only_the_agents_leg_ignores_sounds_far_quieter_than_their_voice():
+    from crossline.app import turn_detector
+
+    on = Settings(_env_file=None, agent_quiet_turn_db=15)
+    assert turn_detector(on, role="agent").quiet_turn_db == 15
+    assert turn_detector(on, role="caller").quiet_turn_db is None
+
+
+def test_the_agents_replies_use_the_shared_phrase_cache_when_on():
+    from crossline.providers.cache import CachedTextToSpeech, CachedTranslator
+
+    client, app, _ = bridge_client(phrase_cache=True)
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge,) = app.state.bridges.values()
+    assert isinstance(bridge.agent_to_caller.translator, CachedTranslator)
+    assert isinstance(bridge.agent_to_caller.tts, CachedTextToSpeech)
+    assert bridge.prepare is not None
+    client, app, _ = bridge_client()
+    client.post("/twilio/voice", data={"From": "+911234"})
+    (bridge,) = app.state.bridges.values()
+    assert not isinstance(bridge.agent_to_caller.translator, CachedTranslator)
+    assert bridge.prepare is None

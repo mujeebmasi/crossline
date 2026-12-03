@@ -418,3 +418,38 @@ async def test_after_a_hang_up_the_other_line_is_not_translated():
     await talk(agent)  # the agent's line is still sending audio
     await asyncio.sleep(0.05)
     assert to_caller_tts.said == said_before
+
+
+async def test_common_replies_are_prepared_in_the_callers_language_once_connected():
+    prepared = []
+
+    async def prepare(pipeline):
+        prepared.append(pipeline.target)
+
+    bridge, _, _ = make_bridge(prepare=prepare)
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    assert prepared == []  # nothing until the agent joins
+    await bridge.attach("agent", agent)
+    await asyncio.sleep(0.05)
+    assert prepared == ["te"]
+    await bridge.leg_ended("caller")
+
+
+async def test_preparing_stops_when_the_call_ends():
+    started = asyncio.Event()
+
+    async def prepare(pipeline):
+        started.set()
+        await asyncio.sleep(10)  # a slow list of phrases
+
+    bridge, _, _ = make_bridge(prepare=prepare)
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    await started.wait()
+    await bridge.leg_ended("caller")
+    await asyncio.sleep(0)
+    assert all(task.done() for task in bridge._preparing)

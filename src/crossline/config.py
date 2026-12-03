@@ -47,6 +47,18 @@ class Settings(BaseSettings):
     # mid-clause ("this is Mujib from." | "Cart support.").
     agent_phrase_pause_ms: int = 0
     agent_phrase_min_ms: int = 1000
+    # The first piece of each reply is cut sooner (the caller times the opening
+    # words); 0 = the same rules as every piece.
+    agent_first_phrase_pause_ms: int = 0
+    agent_first_phrase_min_ms: int = 0
+    # On the agent's leg, a sound this many dB quieter than the agent's own voice is
+    # noise, not a sentence (call 14: a laptop mic's room noise became "Quick." and
+    # "Yes."). 0 = off.
+    agent_quiet_turn_db: int = 0
+    # Reuse the translation and voice of phrases agents repeat ("How can I help
+    # you?"), shared by all calls on this server; common ones are made ahead when a
+    # call connects (about Rs 1 per language each time the server starts).
+    phrase_cache: bool = False
     # Ask Twilio to record the calls Crossline places, one channel per direction
     # (what the person said / what they heard): for measuring delays. Costs a little.
     record_calls: bool = False

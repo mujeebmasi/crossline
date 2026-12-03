@@ -244,3 +244,55 @@ def test_a_click_right_after_a_phrase_still_lets_the_reply_end():
     audio = silence(300) + speech(1500) + silence(300) + speech(60) + silence(800)
     events = run(audio, **PHRASES)
     assert [t.reason for t in turns(events)] == ["phrase"] and len(done(events)) == 1
+
+
+# The first piece of a reply goes out sooner than the rest: the caller is timing
+# the opening words (senior review, round 2).
+FIRST = dict(PHRASES, first_phrase_pause_ms=150, first_phrase_min_ms=400)
+
+
+def test_the_first_piece_of_a_reply_is_cut_at_a_shorter_pause_and_length():
+    audio = silence(300) + speech(600) + silence(170) + speech(1500) + silence(700)
+    first, *rest = turns(run(audio, **FIRST))
+    assert first.reason == "phrase" and first.speech_ms == pytest.approx(600, abs=60)
+    assert first.endpoint_ms == pytest.approx(150, abs=20)
+    assert len(rest) == 1  # the next piece follows the longer rules
+
+
+def test_later_pieces_keep_the_longer_rules():
+    # After the first piece, 0.6 s then a 170 ms pause is not enough to cut again.
+    audio = silence(300) + speech(600) + silence(170) + speech(600) + silence(170)
+    audio += speech(600) + silence(700)
+    found = turns(run(audio, **FIRST))
+    assert len(found) == 2 and found[1].speech_ms == pytest.approx(1370, abs=80)
+
+
+def test_without_first_piece_settings_every_piece_uses_the_same_rules():
+    audio = silence(300) + speech(600) + silence(170) + speech(1500) + silence(700)
+    [turn] = turns(run(audio, **PHRASES))  # 0.6 s < 1 s: not cut at the first pause
+    assert turn.speech_ms == pytest.approx(2270, abs=80)
+
+
+# Call 14's laptop mic: background noise at -45 dB (the agent's voice: -25 dB) made
+# pieces that speech-to-text turned into words ("Quick.", "Yes.").
+QUIET = dict(quiet_turn_db=15)
+
+
+def test_a_sound_far_quieter_than_this_persons_voice_is_noise_not_a_sentence():
+    audio = silence(300) + speech(1000, amplitude=0.2) + silence(700)
+    audio += speech(800, amplitude=0.01) + silence(700)  # 26 dB quieter: room noise
+    audio += speech(900, amplitude=0.15) + silence(700)  # the person again
+    events = run(audio, **QUIET)
+    assert [round(t.speech_ms, -2) for t in turns(events)] == [1000, 900]
+    assert any(isinstance(e, NoiseIgnored) for e in events)
+
+
+def test_the_first_sound_is_kept_since_there_is_no_voice_to_compare_with_yet():
+    [turn] = turns(run(silence(300) + speech(800, amplitude=0.01) + silence(700), **QUIET))
+    assert turn.speech_ms == pytest.approx(800, abs=60)
+
+
+def test_a_slightly_softer_sentence_is_still_a_sentence():
+    audio = silence(300) + speech(1000, amplitude=0.2) + silence(700)
+    audio += speech(900, amplitude=0.06) + silence(700)  # 10 dB softer
+    assert len(turns(run(audio, **QUIET))) == 2

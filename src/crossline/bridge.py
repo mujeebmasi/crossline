@@ -53,9 +53,13 @@ class Bridge:
         stream_voice: bool = False,  # translations play piece by piece as they're made
         language: CallLanguage | None = None,  # the caller's language; fixed if not given
         clause_guard: bool = False,  # the agent's leg is cut into clauses: translate whole ones
+        # Makes common replies ahead in the caller's language (the phrase cache).
+        prepare: Callable[[ChainedPipeline], Awaitable[None]] | None = None,
     ) -> None:
         self.id = bridge_id
         self.clause_guard = clause_guard
+        self.prepare = prepare
+        self._preparing: set[asyncio.Task] = set()
         self.stream_voice = stream_voice
         self.caller_to_agent, self.agent_to_caller = caller_to_agent, agent_to_caller
         self.briefing, self._hang_up = briefing, hang_up
@@ -139,6 +143,7 @@ class Bridge:
         )
         self._to_agent.warm_now()  # both directions' connections, before anyone speaks
         self._to_caller.warm_now()
+        self._prepare_replies()
         if self.briefing:
             text = await self._briefing_for_agent(self.briefing)
             tts = self.caller_to_agent.tts
@@ -154,6 +159,15 @@ class Bridge:
         if self.language.heard(result.detected, turn.speech_ms):
             self.agent_to_caller.target = self.language.current
             log.info("bridge %s: replies now in %s", self.id, self.language.current)
+            self._prepare_replies()
+
+    def _prepare_replies(self) -> None:
+        """Common replies, made ahead in the caller's language, in the background."""
+        if self.prepare is None or self.ended:
+            return
+        task = asyncio.create_task(self.prepare(self.agent_to_caller))
+        self._preparing.add(task)
+        task.add_done_callback(self._preparing.discard)
 
     async def _speak(
         self,
@@ -257,6 +271,8 @@ class Bridge:
         if self.ended:
             return
         self.ended = True
+        for task in list(self._preparing):
+            task.cancel()  # nobody is left to say them to
         for interpreter in (self._to_agent, self._to_caller):
             if interpreter:
                 await interpreter.close()

@@ -47,6 +47,12 @@ from crossline.messages import (
 )
 from crossline.pipeline.chained import ChainedPipeline
 from crossline.providers import fake, sarvam  # noqa: F401  (register providers)
+from crossline.providers.cache import (
+    COMMON_AGENT_PHRASES,
+    CachedTextToSpeech,
+    CachedTranslator,
+    PhraseCache,
+)
 from crossline.providers.hedge import HedgedTranslator
 from crossline.providers.registry import create
 from crossline.telephony import twilio
@@ -71,6 +77,7 @@ def build_pipeline(
     target: str,
     stt: str | None = None,
     stt_language: str | None = None,
+    cache: PhraseCache | None = None,  # reuse translations and voices of repeated phrases
 ):
     stt_name = stt or settings.stt
     # Name hints only for providers that take them (Sarvam's).
@@ -83,10 +90,13 @@ def build_pipeline(
     translator = create("translator", settings.translator)
     if settings.translate_hedge_ms > 0:
         translator = HedgedTranslator(translator, after_s=settings.translate_hedge_ms / 1000)
+    tts = create("tts", settings.tts, **tts_options)
+    if cache is not None:
+        translator, tts = CachedTranslator(translator, cache), CachedTextToSpeech(tts, cache)
     return ChainedPipeline(
         create("stt", stt_name, **hints),
         translator,
-        create("tts", settings.tts, **tts_options),
+        tts,
         source=source,
         target=target,
         stt_language=stt_language,
@@ -103,6 +113,9 @@ def turn_detector(settings: Settings, role: str | None = None) -> TurnDetector:
         early_ms=settings.early_start_ms or None,
         phrase_pause_ms=settings.agent_phrase_pause_ms if phrases else None,
         phrase_min_ms=settings.agent_phrase_min_ms,
+        first_phrase_pause_ms=settings.agent_first_phrase_pause_ms or None,
+        first_phrase_min_ms=settings.agent_first_phrase_min_ms or None,
+        quiet_turn_db=settings.agent_quiet_turn_db or None if role == "agent" else None,
     )
 
 
@@ -136,6 +149,12 @@ def stream_twiml(url: str, parameters: dict[str, str] | None = None) -> str:
 
 def create_app(settings: Settings | None = None, twilio_client: TwilioClient | None = None):
     settings = settings or Settings()
+    # Agents' stock phrases, translated and voiced once per server (all calls share it).
+    phrases = PhraseCache() if settings.phrase_cache else None
+
+    async def prepare_replies(pipeline: ChainedPipeline) -> None:
+        await phrases.prepare(pipeline, COMMON_AGENT_PHRASES)
+
     if twilio_client is None and settings.bridge_mode:
         twilio_client = TwilioClient(settings.twilio_account_sid, settings.twilio_auth_token)
     app = FastAPI(title="Crossline")
@@ -187,7 +206,9 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         bridge = Bridge(
             bridge_id,
             caller_to_agent=caller_pipeline(settings),
-            agent_to_caller=build_pipeline(settings, settings.target_language, language.current),
+            agent_to_caller=build_pipeline(
+                settings, settings.target_language, language.current, cache=phrases
+            ),
             briefing=briefing,
             hold_message=hold,
             hang_up=twilio_client.end_call,  # works whether the call rings or was answered
@@ -196,6 +217,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             caller_unreachable_message=settings.caller_unreachable_message,
             stream_voice=settings.stream_tts,
             clause_guard=settings.agent_phrase_pause_ms > 0,
+            prepare=prepare_replies if phrases else None,
         )
         app.state.bridges[bridge_id] = bridge
         return bridge
