@@ -18,6 +18,15 @@ services:
     buildCommand: pip install uv && uv sync --frozen --no-dev
     startCommand: .venv/bin/uvicorn crossline.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
+    # Redeploy only when the server itself changes. A redeploy restarts the server
+    # and drops any call in progress (seen on call 13), so pushes of scripts,
+    # tests, docs or the website (web/, on Vercel) must not trigger one.
+    # Paths are from the repo root. Changes to this file are always applied.
+    buildFilter:
+      paths:
+        - src/**
+        - pyproject.toml
+        - uv.lock
     envVars:
       - key: PYTHON_VERSION
         value: "3.13"
