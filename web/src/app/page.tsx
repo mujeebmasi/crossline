@@ -56,53 +56,6 @@ const STEPS = [
   },
 ];
 
-const CONTRACTS = [
-  {
-    title: 'Providers',
-    file: 'providers/base.py',
-    note: 'Speech-to-text, translation and voice are three small interfaces, picked by name in settings. Tests use fakes.',
-    code: `SpeechToText.transcribe(pcm16, sample_rate, language)
-  -> Transcript(text, language, detected)
-
-Translator.translate(text, source, target, context)
-  -> str
-
-TextToSpeech.stream(text, language)
-  -> async chunks of 8 kHz μ-law`,
-  },
-  {
-    title: 'Turn events',
-    file: 'turn/detector.py',
-    note: 'What the turn detector tells the rest of Crossline, from 20 ms frames of audio.',
-    code: `SpeechStarted(at_ms)          -> barge-in
-TurnMayEnd(pcm16, at_ms)      -> early start
-TurnEnded(pcm16, speech_ms,
-          endpoint_ms, reason) -> translate
-NoiseIgnored(duration_ms)     -> nothing`,
-  },
-  {
-    title: 'Twilio stream messages',
-    file: 'telephony/twilio.py',
-    note: 'JSON over the websocket, one stream per person.',
-    code: `in:  start  {streamSid, callSid, customParameters}
-     media  {payload: 20 ms of μ-law, base64}
-     mark   {name}   (a reply finished playing)
-     stop
-out: media, mark, clear (drop what is queued)`,
-  },
-  {
-    title: 'HTTP routes',
-    file: 'app.py',
-    note: 'How Bolna, Twilio and the browser console reach Crossline.',
-    code: `POST /bolna/pre-transfer   call summary
-POST /twilio/voice         TwiML: open the stream
-POST /twilio/call-status   busy / no answer
-WS   /twilio/stream        call audio
-POST /bridge/start         test call (token)
-GET  /agent                browser console`,
-  },
-];
-
 const STACK = [
   { name: 'Bolna', logo: '/logos/bolna.svg', text: 'The AI voice agent that talks first, then sends the summary and transfers the call' },
   { name: 'Twilio', logo: '/logos/twilio.svg', text: 'Phone numbers, both call legs, live call audio and the browser Voice SDK' },
@@ -249,7 +202,7 @@ export default function HomePage() {
           <SectionHead
             id="design"
             title="How it is built"
-            text="The low-level design: who talks to whom during a hand-off, every module the audio passes through, the timing of one sentence, and the interfaces between the parts."
+            text="The low-level design: who talks to whom during a hand-off, every module the audio passes through, and the timing of one sentence."
           />
 
           <div className="flex flex-col gap-5">
@@ -306,24 +259,6 @@ export default function HomePage() {
                 <p className="mb-3 text-sm font-semibold text-en">Agent to caller: &ldquo;Sorry about that. Can you tell me your order number?&rdquo;</p>
                 <TurnTimeline direction="enTe" />
               </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-5">
-            <SubHead title="Interfaces" text="The contracts between the parts, so each one can be tested, faked or replaced on its own." />
-            <div className="grid gap-4 md:grid-cols-2">
-              {CONTRACTS.map((c) => (
-                <div key={c.title} className="rounded-2xl border border-neutral-200 p-5">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <h4 className="font-semibold">{c.title}</h4>
-                    <span className="text-xs text-neutral-500">{c.file}</span>
-                  </div>
-                  <p className="mt-1 text-sm text-neutral-600">{c.note}</p>
-                  <pre className="mt-3 overflow-x-auto rounded-xl bg-neutral-950 p-4 text-[12.5px] leading-relaxed text-neutral-100">
-                    <code>{c.code}</code>
-                  </pre>
-                </div>
-              ))}
             </div>
           </div>
         </section>
