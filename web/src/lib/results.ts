@@ -64,7 +64,7 @@ export const NUMBERS = [
 ];
 
 // The repo on 4 Dec.
-export const PROJECT = { tests: 372, commits: 115, codeLines: 3914, testLines: 4304, handoffSeconds: 5.7 };
+export const PROJECT = { tests: 380, commits: 121, codeLines: 3914, testLines: 4304, handoffSeconds: 5.7 };
 
 // Call 17 (4 Dec): the caller's wait for each answer, at his ear (his own phone
 // recording lined up with Twilio's): 7.4 to 9.6 s, median about 8.4 s. Call 14

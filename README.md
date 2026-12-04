@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml/badge.svg)](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
-![Tests: 372](https://img.shields.io/badge/tests-372%20passing-brightgreen)
+![Tests: 380](https://img.shields.io/badge/tests-380%20passing-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A live phone interpreter for the moment an AI voice agent hands a caller to a human.**
@@ -59,7 +59,7 @@ Each figure is the silence before the other person hears the first translated wo
 | Two people, two phones | Both directions on the cloud server (calls 10, 14, 16 and 17) |
 | Languages | **10 Indian languages**: Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia. Telugu tested on real calls; Hindi and Tamil on robot calls |
 | Spoken numbers | **8 of 8** in robot tests; 546 and 567 right on real voices. A sentence with a number, money, a date or a name is never translated early or taken from the cache on a near match |
-| Tests | **372**, all with fake providers: free, no keys, run on every push |
+| Tests | **380**, all with fake providers: free, no keys, run on every push |
 
 ## How a hand-off works
 These steps match the diagram on the [website](https://crossline-jet.vercel.app).
@@ -133,7 +133,7 @@ Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/mujeebmasi/crossline && cd crossline
 uv sync
-uv run pytest                                    # 372 tests with fake providers
+uv run pytest                                    # 380 tests with fake providers
 uv run python scripts/robot_call.py --fake       # two robot phones talk through Crossline
 ```
 
