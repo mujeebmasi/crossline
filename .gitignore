@@ -27,3 +27,6 @@ data/
 .vscode/
 .idea/
 .measure/
+
+# Local docs (notes, guides, old diagrams): not published
+docs/

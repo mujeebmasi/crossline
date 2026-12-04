@@ -10,7 +10,7 @@ The caller keeps speaking their Indian language. The support agent hears English
 
 **Website:** [crossline-jet.vercel.app](https://crossline-jet.vercel.app) shows where the wait goes, what p50 and p90 mean, and the hand-off step by step.
 
-![How Crossline works](docs/architecture.png)
+![How Crossline works](assets/architecture.png)
 
 ## The problem
 Voice AI agents like [Bolna](https://www.bolna.ai)'s answer customer calls in Indian languages, but some calls still need a person. When the AI transfers the call and that person doesn't speak the caller's language, the hand-off breaks. Support teams can't staff every language on every shift.
@@ -129,7 +129,7 @@ uv run python scripts/robot_call.py --caller-language ta                        
 uv run python scripts/check_providers.py                                            # one real request to every Sarvam API, before a deploy
 ```
 
-**Real phone calls** (one phone, two phones, or a phone and the browser agent console), the Bolna set-up and measuring a recorded call: [docs/run-a-real-call.md](docs/run-a-real-call.md).
+**Real phone calls** need a Twilio number and a public address for the server (the Render deploy below, or ngrok). One-phone demo: point the number's voice webhook at `/twilio/voice` and call it. Two-person calls: set the `CROSSLINE_TWILIO_*`, `CROSSLINE_AGENT_NUMBER` and `CROSSLINE_ADMIN_TOKEN` lines in `.env`, then `POST /bridge/start`. Add `"record": true` and measure the call afterwards with `uv run python scripts/measure_call.py <call SID>`.
 
 ## Deploy
 - **Server:** [Render](https://render.com) Blueprint (`render.yaml`, which also holds the live call settings). New → Blueprint → this repo, then enter the secrets it asks for. Point your Twilio number's voice webhook at `https://<service>.onrender.com/twilio/voice`. On the free plan, open `/health` a minute before a call to wake it; it also shows the running commit.

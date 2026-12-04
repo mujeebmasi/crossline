@@ -1,5 +1,5 @@
 # ruff: noqa: E501  (SVG markup reads best on one line)
-"""Draws docs/architecture.svg: the simple picture of Crossline. Six boxes in a
+"""Draws assets/architecture.svg: the simple picture of Crossline. Six boxes in a
 line, Bolna above, Sarvam below, four numbered steps. The detailed version
 (every part inside Crossline) is scripts/draw_architecture.py.
 
@@ -12,7 +12,7 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGOS = ROOT / "web" / "public" / "logos"
-OUT = ROOT / "docs" / "architecture.svg"
+OUT = ROOT / "assets" / "architecture.svg"
 
 W, H = 1400, 700
 BG, BOX, LINE, GOLD = "#121212", "#1e1e1e", "#3d3d3d", "#a88a3d"
