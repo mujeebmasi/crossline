@@ -8,7 +8,7 @@
 **A live phone interpreter for the moment an AI voice agent hands a caller to a human.**
 The caller keeps speaking their Indian language. The support agent hears English and replies in English.
 
-**Website:** [crossline-jet.vercel.app](https://crossline-jet.vercel.app): a replay of a real call, the low-level design and every test call.
+**Website:** [crossline-jet.vercel.app](https://crossline-jet.vercel.app): where the wait goes, what p50 and p90 mean, the hand-off step by step, and the key test calls.
 
 ![How Crossline works](docs/architecture.png)
 
@@ -36,7 +36,6 @@ Honest limits: runs so far have only a handful of turns, so the p90 column is th
 | Spoken numbers | **8 / 8** right in robot tests, and 546 and 567 right on real voices. Sentences with a number, money, date or name are never sent early or served from the phrase cache on a near match |
 | Tests | **358**, all with fake providers (free), CI on every push |
 
-Server-side medians for every call are in the [website](https://crossline-jet.vercel.app)'s call log, with what changed before each one.
 
 ## How a hand-off works
 1. The caller talks to **Bolna's AI agent** and asks for a person.
@@ -56,16 +55,21 @@ caller's phone ─ Twilio Media Stream (WebSocket, 8 kHz μ-law, 20 ms frames)
   → Sarvam Bulbul: English voice, streamed back as phone audio
   → agent's PhoneLeg: 20 ms frames + a mark → Twilio → agent's phone
 ```
-The other direction adds one step: Sarvam **Mayura** translates the agent's English into the caller's language. That step (~0.7 s) is why it is slower.
+The other direction adds one step: **sarvam-translate** turns the agent's English into the caller's language (~0.65 s). It replaced Mayura on 3 Dec, whose colloquial style mixed in English and dropped words. To make up for the extra step, the agent's side works **clause by clause**:
+- the agent's speech is streamed to Saaras realtime, and a finished sentence is translated **before the agent stops talking** (REST is the fallback);
+- a sentence with a number, money, a date or a name waits for the final transcript, so it is never guessed early;
+- **12 common lines and the approved openings** are made ahead of time; a cache hit plays almost at once, and is reported apart from the rest.
 
-**What makes it fast:** a one-step speech-to-English model, a streamed voice (first audio in ~0.25 s whatever the length), an early start 0.3 s before the turn officially ends, and one warm HTTPS connection to Sarvam.
+**What makes it fast:** a one-step speech-to-English model, a streamed voice (first audio in ~0.25 s whatever the length), an early start 0.3 s before the turn officially ends, clause-by-clause replies, a translation re-sent if it stalls for 1 s, and one warm HTTPS connection to Sarvam.
 
 **What makes it work on real phones:**
 - an **echo guard**, so the phone hearing its own speaker never cuts off a translation;
-- **barge-in**: talking over a translation stops it;
+- a **room-noise check** on the agent's side: sound 15 dB below the agent's voice is ignored;
+- **barge-in**: real speech (0.3 s, not a blip) over a translation stops it, and drops the rest of that reply; each call counts these overlaps;
+- **no talking into someone's ear**: a translation waits (up to 5 s) until the listener finishes their sentence;
 - **marks**, so Crossline knows what each person has actually heard;
 - a **hold message** and clean hang-ups when someone doesn't answer;
-- **signed-webhook checks**, so nobody can fake a call.
+- **Twilio's webhook signatures** are checked, so nobody can fake a call.
 
 ## Inside Crossline
 | Module | Job |
@@ -74,6 +78,10 @@ The other direction adds one step: Sarvam **Mayura** translates the agent's Engl
 | `bridge.py` | One call between two people: hold message, briefing, two interpreters, language, hang-ups |
 | `interpreter.py` | One per direction: sentences in order, early start, streamed voice, per-stage timings |
 | `pipeline/chained.py` | Speech-to-text → translate → text-to-speech (translation skipped when already English) |
+| `pipeline/partials.py`, `clauses.py` | Sentences read from streaming speech-to-text before the agent stops; whole clauses only, sensitive ones wait |
+| `providers/cache.py`, `providers/hedge.py` | Stock phrases made ahead; a stalled translation re-sent after 1 s |
+| `providers/sarvam_stream.py` | Saaras realtime WebSocket for the agent's speech |
+| `gaps.py` | Measures real silence from Twilio's two-channel recordings |
 | `turn/` | Voice activity and end-of-turn detection |
 | `telephony/` | Twilio stream protocol, phone leg, REST client, signatures, browser tokens |
 | `providers/` | Interfaces for each step, Sarvam implementations, fakes for tests, a registry |
@@ -81,7 +89,7 @@ The other direction adds one step: Sarvam **Mayura** translates the agent's Engl
 | `audio/` | μ-law codec, WAV, streaming resampler |
 
 ## Tech stack
-**Python** (asyncio) · **FastAPI** + uvicorn · websockets · httpx · numpy + soxr · **Twilio** (Programmable Voice, Media Streams, Voice SDK) · **Sarvam AI** (Saaras v4, Mayura, Bulbul v4 Flash) · **Bolna** (Transfer Call, pre-call webhook) · pytest · ruff · uv · GitHub Actions · Next.js (website)
+**Python** (asyncio) · **FastAPI** + uvicorn · websockets · httpx · numpy + soxr · **Twilio** (Programmable Voice, Media Streams, Voice SDK) · **Sarvam AI** (Saaras v4 REST and realtime, sarvam-translate, Bulbul v4 Flash) · **Bolna** (Transfer Call, pre-call webhook) · pytest · ruff · uv · GitHub Actions · Next.js (website)
 
 ## Run it
 Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
@@ -116,13 +124,15 @@ Today it's one server (Render, free plan, Singapore) with no database, because e
 - use **Redis** for state shared between servers (Bolna's summaries);
 - use **Postgres** for companies, agents and call records;
 - keep secrets in a secrets manager;
+- add a shared secret to Bolna's pre-transfer webhook (today only Twilio's webhooks are verified);
 - route agents through the company's queue (e.g. Twilio TaskRouter or its contact-centre software);
 - mask phone numbers in logs.
 
 ## Roadmap
-- A faster English → caller path, and a smarter end-of-turn model to shrink the 0.5 s wait.
-- Native-speaker checks for the 7 untested languages.
-- Call records and a debug page; a cloud deploy in Mumbai.
+- A recorded two-person call to measure the new agent → caller path at the ear.
+- Clause by clause on the caller's side too (harder: Telugu puts the verb last).
+- "Voice-over": each side hears the other's real voice quietly, so the people part of the wait isn't dead air.
+- A smarter end-of-turn model to shrink the 0.5 s wait; native-speaker checks for the 7 untested languages; a deploy in Mumbai.
 
 ## License
 MIT
