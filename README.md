@@ -85,7 +85,8 @@ sarvam-translate replaced Mayura on 3 Dec: Mayura's colloquial style mixed in En
 Each of these came from a real call going wrong:
 - **Echo guard:** the phone hearing its own speaker never cuts off a translation.
 - **Room-noise check** on the agent's side: sound 15 dB below the agent's voice is ignored (laptop-mic noise once became fake words).
-- **Barge-in:** real speech (0.3 s, not a blip) over a translation stops it and drops the rest of that reply. Each call counts these overlaps.
+- **Barge-in:** a second of real speech over a translation stops it and drops the rest of that reply. A short "haan", "okay" or cough lets it play on (call 16: short words cut replies off). Each call counts these overlaps.
+- **Mid-sentence pauses:** if the caller starts again within a second, before the last piece's translation has played, both pieces are translated as one sentence. On call 16, "Ah, four days." and "If the order comes first, I will not refund." were split at a pause and each lost its meaning.
 - **No talking into someone's ear:** a translation waits, up to 5 s, until the listener finishes their sentence.
 - **Marks:** Crossline knows what each person has actually heard.
 - **Hold message and clean hang-ups** when someone doesn't answer.
