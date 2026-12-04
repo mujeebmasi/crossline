@@ -45,7 +45,7 @@ Server-side medians for every call are in the [website](https://crossline-jet.ve
 4. The agent hears the summary in English, then the two talk. Every sentence is translated when the speaker pauses and spoken on the other line.
 5. If the caller switches language, the replies switch too. When either hangs up, the other side is hung up.
 
-[Every part inside Crossline](docs/architecture-detailed.png) · [Run a real call](docs/run-a-real-call.md)
+[Run a real call](docs/run-a-real-call.md)
 
 ## How a sentence is translated
 ```

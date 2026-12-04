@@ -1,5 +1,4 @@
 import { Code2, Headphones, Languages, PhoneForwarded } from 'lucide-react';
-import { AudioPath } from '@/components/audio-path';
 import { CallReplay } from '@/components/call-replay';
 import { HandoffSequence } from '@/components/handoff-sequence';
 import { LANGUAGES, MILESTONES, LATENCY, NUMBERS, PROJECT, REPO_URL, ROUND_TRIP } from '@/lib/results';
@@ -178,7 +177,7 @@ export default function HomePage() {
           <SectionHead
             id="design"
             title="How it is built"
-            text="The low-level design: who talks to whom during a hand-off, and every module the audio passes through."
+            text="The low-level design: the whole system, and who talks to whom during a hand-off."
           />
 
           <div className="flex flex-col gap-5">
@@ -194,13 +193,7 @@ export default function HomePage() {
                 className="w-full min-w-[900px]"
               />
             </a>
-            <p className="text-xs text-neutral-500">
-              Open the image for full size, or see{' '}
-              <a href="/architecture-detailed.svg" className="underline hover:text-black">
-                every part inside Crossline
-              </a>
-              .
-            </p>
+            <p className="text-xs text-neutral-500">Open the image for full size.</p>
           </div>
 
           <div className="flex flex-col gap-5">
@@ -212,15 +205,6 @@ export default function HomePage() {
               <HandoffSequence />
             </div>
           </div>
-
-          <div className="flex flex-col gap-5">
-            <SubHead
-              title="Inside Crossline: the audio path"
-              text="Each person's call arrives as its own media stream. The caller's words cross the top row from left to right; the agent's English crosses the bottom row from right to left."
-            />
-            <AudioPath />
-          </div>
-
         </section>
 
         <section className="flex flex-col gap-6">
