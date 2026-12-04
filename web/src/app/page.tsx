@@ -263,6 +263,25 @@ export default function HomePage() {
             <div className="rounded-2xl border border-neutral-200 p-4 sm:p-6">
               <HandoffSequence />
             </div>
+            <ul className="grid gap-x-10 gap-y-3 text-sm leading-relaxed text-neutral-700 md:grid-cols-2">
+              <li>
+                <span className="font-semibold text-brand">1&ndash;3</span> The caller asks Bolna&rsquo;s AI for a person. Bolna
+                sends Crossline a summary of the call and the caller&rsquo;s number, then transfers the call to Crossline&rsquo;s
+                phone number.
+              </li>
+              <li>
+                <span className="font-semibold text-brand">4&ndash;5</span> Twilio tells Crossline a call has arrived. Crossline
+                asks for the call&rsquo;s live audio, so every word now passes through it.
+              </li>
+              <li>
+                <span className="font-semibold text-brand">6&ndash;8</span> Crossline rings the English-speaking agent straight
+                away. Until they answer, the caller hears &ldquo;please wait&rdquo; in their own language.
+              </li>
+              <li>
+                <span className="font-semibold text-brand">9</span> The agent hears the summary in English, so they know the
+                problem before saying a word. Then both talk, each in their own language, with Crossline translating in the middle.
+              </li>
+            </ul>
           </div>
         </section>
 
