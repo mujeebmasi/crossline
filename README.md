@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml/badge.svg)](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
-![Tests: 358](https://img.shields.io/badge/tests-358%20passing-brightgreen)
+![Tests: 372](https://img.shields.io/badge/tests-372%20passing-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A live phone interpreter for the moment an AI voice agent hands a caller to a human.**
@@ -20,7 +20,15 @@ Voice AI agents like [Bolna](https://www.bolna.ai)'s answer customer calls in In
 ## Results
 
 ### Where the wait goes
-On a two-person call (call 14, both sides recorded), each person waited **9.7 to 11.3 s** for an answer. About **3.5 s** of that was Crossline and the phone network, in both directions. The other **6 to 8 s was the people**: hearing the translation, thinking and speaking. Any interpreter has that part.
+On a recorded call between two people (call 17), the caller waited **about 8.4 s at his ear** for each answer (7.4 to 9.6 s). On call 14, before the latest fixes, it was 10 to 12 s.
+
+| Part of each wait | Time |
+|---|---|
+| Crossline, both directions | **1.3 s** (a cached reply) to **2.3 s** (a live one) |
+| Phone network: India → Twilio (US) → server (Singapore) → back, plus the handset | ~1.3 s |
+| People: hearing the translation, thinking, speaking | **~5 s** |
+
+The handset's share (~0.66 s there and back) was measured by lining up the caller's own phone recording with Twilio's. Any interpreter has the people part.
 
 So the design goes after what the machine controls: start translating before the speaker stops, never talk into someone's ear, and never guess a number.
 
@@ -29,23 +37,24 @@ Each figure is the silence before the other person hears the first translated wo
 
 | Path | p50 | p90 | How it was measured |
 |---|---|---|---|
-| Caller → agent, real phone, network included | **1.36 s** | 1.52 s | Twilio two-channel recording, call 12 (5 sentences); call 13: 1.28–1.36 s |
-| Agent → caller, not cached | **1.89 s** | 2.47 s | Robot call, real Sarvam models (3 replies). Counted from the agent's *first word*, because replies are translated while the agent is still talking. A real call adds ~0.45 s of network |
-| Agent → caller, stock phrase from the cache | ~1 s | – | One run ("Thank you." in 0.98 s). Cache hits are reported apart from everything else |
-| Agent → caller, before 3 Dec | 1.75 s | 3.94 s | Call 10 (6 sentences), from the agent going quiet; one translation stalled |
+| Caller → agent (call 17) | **0.94 s** | 0.99 s | Server, from the caller going quiet; 5 sentences |
+| Caller → agent, network included (call 12) | 1.36 s | 1.52 s | Twilio two-channel recording, 5 sentences; call 13: 1.28–1.36 s |
+| Agent → caller, live translation (call 17) | **1.35 s** | 2.26 s | Server, from the end of each piece of the agent's reply, translated while they kept talking. The slowest was a Sarvam stall, re-sent after 1 s |
+| Agent → caller, stock phrase from the cache (call 17) | **0.32 s** | – | 5 of 12 pieces. They hit the cache because the agent followed a script; free wording hits it less |
+| Agent → caller, before 3 Dec (call 10) | 1.75 s | 3.94 s | Server, from the agent going quiet; one translation stalled |
 
 **p50** is the middle sentence: half were faster, half slower, so it's the usual wait. **p90** is the time 90% of sentences beat, so it's the bad wait. The average isn't used, because one stall drags it away from every real sentence.
 
-**Honest limits.** Each run has only 3 to 6 sentences, so the p90 column is really the slowest sentence. The new agent → caller path has been measured with robot callers, not yet on a recorded call between two people. That's the next test.
+**Honest limits.** Each run has only 5 to 12 sentences, so the p90 column is really the slowest one. Call 17 followed a script, which helped the cache; an unscripted call will have fewer 0.3 s replies. The agent's own wait for the caller's answers is still about 10 s: that side isn't translated clause by clause yet.
 
 ### What works
 | | |
 |---|---|
 | Real Bolna hand-off | Works end to end: summary webhook → transfer → live translation. The call reached Crossline 5.7 s after Bolna's summary |
-| Two people, two phones | Both directions on the cloud server (calls 10 and 14) |
+| Two people, two phones | Both directions on the cloud server (calls 10, 14, 16 and 17) |
 | Languages | **10 Indian languages**: Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia. Telugu tested on real calls; Hindi and Tamil on robot calls |
 | Spoken numbers | **8 of 8** in robot tests; 546 and 567 right on real voices. A sentence with a number, money, a date or a name is never translated early or taken from the cache on a near match |
-| Tests | **358**, all with fake providers: free, no keys, run on every push |
+| Tests | **372**, all with fake providers: free, no keys, run on every push |
 
 ## How a hand-off works
 These steps match the diagram on the [website](https://crossline-jet.vercel.app).
@@ -118,7 +127,7 @@ Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/mujeebmasi/crossline && cd crossline
 uv sync
-uv run pytest                                    # 358 tests with fake providers
+uv run pytest                                    # 372 tests with fake providers
 uv run python scripts/robot_call.py --fake       # two robot phones talk through Crossline
 ```
 
@@ -145,7 +154,8 @@ uv run python scripts/check_providers.py                                        
 - **Tests never spend money:** fake providers, simulated Twilio streams, robot calls before real ones.
 
 ## Known limits
-- The new agent → caller speed comes from robot calls; a recorded two-person call hasn't confirmed it yet.
+- Call 17's cache hits came from a scripted agent; free wording will be slower on those lines.
+- Joining a sentence split by a mid-sentence pause is tested, but hasn't yet happened on a real call.
 - Short runs: p90 figures are the slowest of 3 to 6 sentences.
 - Bolna's pre-transfer webhook isn't authenticated yet; only Twilio's webhooks are verified.
 - Short Telugu words with two readings sometimes come out wrong. "ఆరు గంటల లోపు" (by six o'clock) became "within six hours", and on a 4 Dec test "లేదా" (or) was heard as "లేదు" (there is no), turning "Has it reduced, or is the latency still the same?" into "…If there is no latency, it is still the same." Speech goes to English in one Saaras step, so Crossline never sees the Telugu words. Splitting it into two steps would expose them, but adds ~0.7 s to every sentence.
@@ -159,7 +169,7 @@ uv run python scripts/check_providers.py                                        
 - Route agents through the company's queue (Twilio TaskRouter or its contact-centre software).
 
 ## Roadmap
-- A recorded two-person call to measure the new agent → caller path at the ear.
+- An unscripted recorded call, to measure without the script's cache hits.
 - Clause by clause on the caller's side too (harder: Telugu puts the verb last).
 - "Voice-over": each side hears the other's real voice quietly, so the people part of the wait isn't dead air.
 - A smarter end-of-turn model to shrink the 0.5 s wait; native-speaker checks for the 7 untested languages.

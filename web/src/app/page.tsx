@@ -101,11 +101,20 @@ export default function HomePage() {
           <SectionHead
             id="wait"
             title="Where the wait goes"
-            text={`On a two-person call (call 14) the caller waited ${ROUND_TRIP.totalLow} to ${ROUND_TRIP.totalHigh} s for each answer. About ${ROUND_TRIP.machine} s of that was Crossline and the phone network, both directions. The other ${ROUND_TRIP.peopleLow} to ${ROUND_TRIP.peopleHigh} s was two people listening, thinking and speaking, which no translator can remove.`}
+            text={`On a recorded call between two people (call 17), the caller waited about ${ROUND_TRIP.total} s at his ear for each answer (${ROUND_TRIP.low} to ${ROUND_TRIP.high} s; ${ROUND_TRIP.before} s on call 14). Crossline took ${ROUND_TRIP.machineLow} to ${ROUND_TRIP.machineHigh} s of that and the phone network about ${ROUND_TRIP.network} s. The other ${ROUND_TRIP.people} s or so was two people listening, thinking and speaking, which no translator can remove.`}
           />
-          <div className="mt-6 flex h-9 w-full overflow-hidden rounded-lg text-xs font-medium text-white" role="img" aria-label={`About ${ROUND_TRIP.machine} seconds machine and network, ${ROUND_TRIP.peopleLow} to ${ROUND_TRIP.peopleHigh} seconds people`}>
-            <span className="flex items-center bg-brand px-3" style={{ width: `${(ROUND_TRIP.machine / 10.5) * 100}%` }}>Crossline ~{ROUND_TRIP.machine} s</span>
-            <span className="flex flex-1 items-center bg-neutral-400 px-3">People {ROUND_TRIP.peopleLow} to {ROUND_TRIP.peopleHigh} s</span>
+          <div
+            className="mt-6 flex h-9 w-full overflow-hidden rounded-lg text-xs font-medium text-white"
+            role="img"
+            aria-label={`About ${ROUND_TRIP.total} seconds: Crossline ${ROUND_TRIP.machineLow} to ${ROUND_TRIP.machineHigh}, network ${ROUND_TRIP.network}, people about ${ROUND_TRIP.people}`}
+          >
+            <span className="flex items-center bg-brand px-3 whitespace-nowrap" style={{ width: `${(2.1 / ROUND_TRIP.total) * 100}%` }}>
+              Crossline {ROUND_TRIP.machineLow}&ndash;{ROUND_TRIP.machineHigh} s
+            </span>
+            <span className="flex items-center bg-neutral-600 px-3 whitespace-nowrap" style={{ width: `${(ROUND_TRIP.network / ROUND_TRIP.total) * 100}%` }}>
+              Network ~{ROUND_TRIP.network} s
+            </span>
+            <span className="flex flex-1 items-center bg-neutral-400 px-3 whitespace-nowrap">People ~{ROUND_TRIP.people} s</span>
           </div>
           <div className="mt-8 overflow-x-auto">
             <table className="w-full min-w-[640px] border-collapse text-sm">
@@ -130,8 +139,9 @@ export default function HomePage() {
             </table>
           </div>
           <p className="mt-4 max-w-2xl text-xs text-neutral-600">
-            Runs so far have only a handful of turns, so the p90 column shows the slowest turn rather than a true 90th percentile.
-            Cached and uncached replies are kept apart on purpose.
+            Each run has only a handful of sentences, so the p90 column shows the slowest one rather than a true 90th percentile.
+            Cached and live replies are kept apart on purpose. At the caller&rsquo;s ear, add about 0.66 s for the network to
+            his handset and back, measured by lining up his own phone recording with Twilio&rsquo;s.
           </p>
         </section>
 

@@ -32,7 +32,9 @@ export const MILESTONES = [
   { call: 'Call 6', date: '1 Dec', text: "A real Bolna transfer reached Crossline 5.7 s after Bolna's summary." },
   { call: 'Call 10', date: '3 Dec', text: 'Two people, both directions, on the cloud server.' },
   { call: 'Call 12', date: '3 Dec', text: 'Recorded: 1.36 s of real silence, Telugu to English, network included.' },
-  { call: 'Call 14', date: '3 Dec', text: 'Recorded both sides: about 3.5 s of each wait is the machine, 6 to 8 s is people.' },
+  { call: 'Call 14', date: '3 Dec', text: 'Recorded both sides: each answer took 10 to 12 s, two thirds of it people.' },
+  { call: 'Call 16', date: '4 Dec', text: 'Sentences split at mid-sentence pauses, and a short "okay" cut replies off. Both fixed that night.' },
+  { call: 'Call 17', date: '4 Dec', text: 'A clean call: the caller waited about 8.4 s at his ear per answer, down from 10 to 12 s.' },
 ];
 
 // Sarvam's ten Indian languages. "tested" ones have run through a robot call.
@@ -62,27 +64,33 @@ export const NUMBERS = [
 ];
 
 // The repo on 4 Dec.
-export const PROJECT = { tests: 358, commits: 98, codeLines: 3914, testLines: 4304, handoffSeconds: 5.7 };
+export const PROJECT = { tests: 372, commits: 115, codeLines: 3914, testLines: 4304, handoffSeconds: 5.7 };
 
-// Call 14 (3 Dec): Mustafa waited 9.7 to 11.3 s for each answer. Split with the
-// agent leg's recording: about 3.5 s was Crossline and the phone network, and
-// the other 6 to 8 s was two people listening, thinking and speaking.
+// Call 17 (4 Dec): the caller's wait for each answer, at his ear (his own phone
+// recording lined up with Twilio's): 7.4 to 9.6 s, median about 8.4 s. Call 14
+// was 10 to 12 s. Split with the server log: Crossline about 1.3 s (a cached reply)
+// to 2.3 s (a live one), the phone network about 1.3 s (India - Twilio in the US -
+// the server in Singapore - back, plus the handset), and about 5 s people.
 export const ROUND_TRIP = {
-  totalLow: 9.7,
-  totalHigh: 11.3,
-  machine: 3.5,
-  peopleLow: 6,
-  peopleHigh: 8,
+  total: 8.4,
+  low: 7.4,
+  high: 9.6,
+  machineLow: 1.3,
+  machineHigh: 2.3,
+  network: 1.3,
+  people: 5,
+  before: '10 to 12',
 };
 
 // Server-side speed, split so nothing is hidden. p90 needs more turns than we
 // have, so where a run had only a few turns the slowest turn is shown instead.
 export type Latency = { what: string; p50: string; p90: string; basis: string };
 export const LATENCY: Latency[] = [
-  { what: 'Caller to agent, real phone, network included', p50: '1.36 s', p90: '1.52 s (slowest)', basis: 'Twilio recording, call 12 (5 turns, slowest 1.52 s); call 13: 1.28 to 1.36 s' },
-  { what: 'Agent to caller, new path, not cached', p50: '1.89 s', p90: '2.47 s (slowest)', basis: "Robot call, real Sarvam, 3 turns (slowest shown). From the agent's first word, so it overlaps the agent still talking. Add about 0.45 s of network" },
-  { what: 'Agent to caller, a stock phrase from the cache', p50: 'about 1 s', p90: 'not enough turns yet', basis: 'One run: "Thank you." played in 0.98 s. Cache hits are reported apart from the rest' },
-  { what: 'Agent to caller, before 3 Dec', p50: '1.75 s', p90: '3.94 s (slowest)', basis: 'Call 10, 6 turns, from the agent going quiet; one translate stall' },
+  { what: 'Caller to agent (call 17)', p50: '0.94 s', p90: '0.99 s (slowest)', basis: 'Server, from the caller going quiet; 5 sentences' },
+  { what: 'Caller to agent, network included (call 12)', p50: '1.36 s', p90: '1.52 s (slowest)', basis: 'Twilio recording, 5 sentences; call 13: 1.28 to 1.36 s' },
+  { what: 'Agent to caller, live translation (call 17)', p50: '1.35 s', p90: '2.26 s (slowest)', basis: "Server, from the end of each piece of the agent's reply, translated while they kept talking. The slowest was a Sarvam stall, re-sent after 1 s" },
+  { what: 'Agent to caller, stock phrase from the cache (call 17)', p50: '0.32 s', p90: '–', basis: '5 of 12 pieces. They hit the cache because the agent followed a script; free wording hits it less' },
+  { what: 'Agent to caller, before 3 Dec (call 10)', p50: '1.75 s', p90: '3.94 s (slowest)', basis: 'Server, from the agent going quiet; one translation stalled' },
 ];
 
 // Call 10 (3 Dec): the agent's six English sentences and how long the caller
