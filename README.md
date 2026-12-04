@@ -10,6 +10,11 @@ The caller keeps speaking their Indian language. The support agent hears English
 
 **Website:** [crossline-jet.vercel.app](https://crossline-jet.vercel.app) shows where the wait goes, what p50 and p90 mean, and the hand-off step by step.
 
+### Demo: a real call, from the caller's side (1:44)
+[![A real call: the caller waits while the agent hears the English and answers](assets/demo-poster.jpg)](https://crossline-jet.vercel.app/crossline-demo.mp4)
+
+You hear only what the caller heard on his phone: his Telugu, the wait, and the Telugu answer. Nothing is cut. While he waits, the screen shows the agent's side, with Crossline's time for each step from the server log. Made-up order details; two lines show the call script's wording, because the server log for that minute wasn't saved.
+
 ![How Crossline works](assets/architecture.png)
 
 ## The problem

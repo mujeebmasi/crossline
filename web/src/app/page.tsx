@@ -96,6 +96,28 @@ export default function HomePage() {
           <CallReplay />
         </section>
 
+        {/* The real call, from the caller's side, waits included. */}
+        <section>
+          <SectionHead
+            id="demo"
+            title="Watch a real call"
+            text="Call 17, from the caller's side: you hear only what Mustafa heard on his phone, his Telugu, the wait, and the Telugu answer. Nothing is cut. While he waits, the screen shows what happens on the agent's side, with Crossline's time for each step from the server log."
+          />
+          <video
+            className="mt-6 w-full rounded-xl border border-neutral-200 bg-neutral-900"
+            controls
+            preload="none"
+            playsInline
+            poster="/demo-poster.jpg"
+          >
+            <source src="/crossline-demo.mp4" type="video/mp4" />
+          </video>
+          <p className="mt-3 max-w-2xl text-xs text-neutral-600">
+            4 December 2026, made-up order details. Two lines show the call script&rsquo;s wording, because
+            the server log for that minute wasn&rsquo;t saved.
+          </p>
+        </section>
+
         {/* The honest breakdown first: most of the wait is people. */}
         <section>
           <SectionHead
