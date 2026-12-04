@@ -2,28 +2,31 @@
 // from the caller asking for a person to the two of them talking.
 
 const LANES = [
-  { id: 'caller', label: 'Caller', sub: 'speaks their language', x: 130 },
-  { id: 'bolna', label: 'Bolna AI agent', sub: 'answers first', x: 380, logo: '/logos/bolna.svg' },
-  { id: 'crossline', label: 'Crossline', sub: 'the translator', x: 640 },
-  { id: 'agent', label: 'Support agent', sub: 'speaks English', x: 890 },
+  { id: 'caller', label: 'Caller', sub: 'phone, their language', x: 90 },
+  { id: 'bolna', label: 'Bolna AI agent', sub: 'answers first', x: 285, logo: '/logos/bolna.svg' },
+  { id: 'twilio', label: 'Twilio', sub: 'phone network', x: 500, logo: '/logos/twilio.svg' },
+  { id: 'crossline', label: 'Crossline', sub: 'the translator', x: 720 },
+  { id: 'agent', label: 'Support agent', sub: 'phone or browser, English', x: 930 },
 ] as const;
 
 type LaneId = (typeof LANES)[number]['id'];
 
-type Message = { from: LaneId; to: LaneId; text: string };
+type Message = { from: LaneId; to: LaneId; text: string; note?: string; dashed?: boolean };
 
-// Six plain steps. Every call goes over Twilio's phone network.
 const MESSAGES: Message[] = [
   { from: 'caller', to: 'bolna', text: 'Asks for a person' },
-  { from: 'bolna', to: 'crossline', text: 'Sends a summary of the call' },
-  { from: 'bolna', to: 'crossline', text: 'Transfers the call' },
+  { from: 'bolna', to: 'crossline', text: "Webhook: call summary and caller's number", note: 'kept for up to 2 min' },
+  { from: 'bolna', to: 'twilio', text: "Transfers the call to Crossline's number" },
+  { from: 'twilio', to: 'crossline', text: 'Webhook: a call has arrived' },
+  { from: 'crossline', to: 'twilio', text: "Reply: send me this call's live audio", dashed: true },
+  { from: 'crossline', to: 'twilio', text: 'Call the agent (at the same moment)' },
   { from: 'crossline', to: 'caller', text: '"Please wait", in their language' },
-  { from: 'crossline', to: 'agent', text: 'Calls the agent' },
-  { from: 'crossline', to: 'agent', text: 'Reads them the summary, in English' },
+  { from: 'twilio', to: 'agent', text: 'Rings the agent; they answer' },
+  { from: 'crossline', to: 'agent', text: 'The summary, translated into English' },
 ];
 
 const TOP = 86;
-const STEP = 50;
+const STEP = 46;
 const x = (id: LaneId) => LANES.find((l) => l.id === id)!.x;
 
 export function HandoffSequence() {
@@ -35,7 +38,7 @@ export function HandoffSequence() {
         viewBox={`0 0 1020 ${height}`}
         className="min-w-[760px]"
         role="img"
-        aria-label="The caller asks Bolna for a person. Bolna sends Crossline a summary and transfers the call. Crossline tells the caller to wait, calls the agent, reads them the summary in English, then translates both ways."
+        aria-label="The caller asks Bolna for a person. Bolna sends Crossline the summary and transfers the call through Twilio. Crossline asks Twilio for the live audio, calls the agent, tells the caller to wait, then reads the agent the summary in English and translates both ways."
       >
         <defs>
           <marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -95,14 +98,20 @@ export function HandoffSequence() {
                 y2={y}
                 stroke="#404040"
                 strokeWidth={1.4}
+                strokeDasharray={m.dashed ? '5 4' : undefined}
                 markerEnd="url(#seq-arrow)"
               />
-              <text x={(x1 + x2) / 2} y={y - 8} textAnchor="middle" fontSize={13} fill="#171717">
+              <text x={(x1 + x2) / 2} y={y - 8} textAnchor="middle" fontSize={12} fill="#171717">
                 <tspan fontWeight={600} fill="var(--color-brand)">
                   {i + 1}{' '}
                 </tspan>
                 {m.text}
               </text>
+              {m.note && (
+                <text x={x2 + 12} y={y + 16} fontSize={11} fill="#737373">
+                  {m.note}
+                </text>
+              )}
             </g>
           );
         })}

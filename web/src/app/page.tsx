@@ -199,7 +199,7 @@ export default function HomePage() {
           <div className="flex flex-col gap-5">
             <SubHead
               title="The hand-off, step by step"
-              text="From the caller asking for a person to the two of them talking. All calls run over Twilio's phone network."
+              text="From the caller asking for a person to the two of them talking. Crossline calls the agent the moment the transfer arrives, so the caller only hears a short hold message."
             />
             <div className="rounded-2xl border border-neutral-200 p-4 sm:p-6">
               <HandoffSequence />
