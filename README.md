@@ -147,7 +147,7 @@ uv run python scripts/check_providers.py                                        
 - The new agent → caller speed comes from robot calls; a recorded two-person call hasn't confirmed it yet.
 - Short runs: p90 figures are the slowest of 3 to 6 sentences.
 - Bolna's pre-transfer webhook isn't authenticated yet; only Twilio's webhooks are verified.
-- Some Telugu is ambiguous to speech-to-text: "ఆరు గంటల లోపు" (by six o'clock) came out as "within six hours".
+- Short Telugu words with two readings sometimes come out wrong. "ఆరు గంటల లోపు" (by six o'clock) became "within six hours", and on a 4 Dec test "లేదా" (or) was heard as "లేదు" (there is no), turning "Has it reduced, or is the latency still the same?" into "…If there is no latency, it is still the same." Speech goes to English in one Saaras step, so Crossline never sees the Telugu words. Splitting it into two steps would expose them, but adds ~0.7 s to every sentence.
 - 7 of the 10 languages haven't been on a call yet.
 - One server in Singapore, state in memory, on Render's free plan, which sleeps after 15 minutes. The Twilio number is American, so audio goes India → US → Singapore and back.
 
