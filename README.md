@@ -170,10 +170,12 @@ uv run python scripts/check_providers.py                                        
 - Route agents through the company's queue (Twilio TaskRouter or its contact-centre software).
 
 ## Roadmap
-- An unscripted recorded call, to measure without the script's cache hits.
-- Clause by clause on the caller's side too (harder: Telugu puts the verb last).
-- "Voice-over": each side hears the other's real voice quietly, so the people part of the wait isn't dead air.
-- A smarter end-of-turn model to shrink the 0.5 s wait; native-speaker checks for the 7 untested languages.
+- **"One moment" turn rule:** start a new caller turn only after the agent has answered, not after a 1.5 s gap, so a hesitant caller who pauses to think between sentences doesn't hear it again.
+- **Slow or hesitant callers:** learn each caller's pauses (wait longer for someone who keeps resuming after ~1 s), or a small model that judges from the words whether a sentence is finished.
+- **Network:** measure a Mumbai server and an Indian phone number (Exotel, Plivo or Vobiz) against today's US Twilio number → Singapore server; about 1.3 s of each wait is network.
+- **Clause by clause on the caller's side** (for accuracy more than speed; most Indian languages put the verb last).
+- **Live English transcript for desktop agents,** as a panel inside the tool they already use (Bolna console or CRM); not for agents on handsets.
+- **An unscripted recorded call,** to measure without the script's cache hits; native-speaker checks for the 7 untested languages.
 
 ## License
 MIT
