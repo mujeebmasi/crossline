@@ -53,9 +53,6 @@ export const CALLS: Call[] = [
   { call: 'Call 14', date: '3 Dec', change: 'Two people, both legs recorded', teEn: null, enTe: null, outcome: 'Machine and network about 3.5 s per round trip; the other 6 to 8 s was people. Laptop-mic noise made fake words (fixed)' },
 ];
 
-// The robot call with the latest speed work, used for the headline numbers.
-export const HEADLINE_CALL = 'Robot 2';
-
 // Sarvam's ten Indian languages. "tested" ones have run through a robot call.
 export const LANGUAGES = [
   { name: 'Hindi', native: 'हिन्दी', tested: true },
@@ -69,24 +66,6 @@ export const LANGUAGES = [
   { name: 'Punjabi', native: 'ਪੰਜਾਬੀ', tested: false },
   { name: 'Odia', native: 'ଓଡ଼ିଆ', tested: false },
 ];
-
-// One turn each way from robot call 2 (turns 3 and 2), in ms after the
-// speaker went quiet, worked out from the stage timings in the log.
-export type Step = { step: string; start: number; end: number; kind: 'wait' | 'work' };
-
-export const TIMELINE: { teEn: Step[]; enTe: Step[] } = {
-  teEn: [
-    { step: 'Waiting to be sure they finished', start: 0, end: 500, kind: 'wait' },
-    { step: 'Speech to English text (Saaras)', start: 180, end: 407, kind: 'work' },
-    { step: 'First words of the voice (Bulbul)', start: 500, end: 748, kind: 'work' },
-  ],
-  enTe: [
-    { step: 'Waiting to be sure they finished', start: 0, end: 500, kind: 'wait' },
-    { step: 'Speech to text (Saaras)', start: 180, end: 664, kind: 'work' },
-    { step: 'English to Telugu (Mayura)', start: 664, end: 1360, kind: 'work' },
-    { step: 'First words of the voice (Bulbul)', start: 1360, end: 1555, kind: 'work' },
-  ],
-};
 
 // scripts/number_check.py, 2 Dec: robot voice, phone quality, three set-ups.
 export const NUMBERS = [

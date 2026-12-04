@@ -1,41 +1,11 @@
 import { Code2, Headphones, Languages, PhoneForwarded } from 'lucide-react';
 import { AudioPath } from '@/components/audio-path';
 import { CallReplay } from '@/components/call-replay';
-import { SpeedChart, TurnTimeline } from '@/components/charts';
 import { HandoffSequence } from '@/components/handoff-sequence';
 import { CALLS, LANGUAGES, LATENCY, NUMBERS, PROJECT, REPO_URL, ROUND_TRIP } from '@/lib/results';
 
 // The home page: what Crossline does, how fast, and how it is built, down to
 // the modules and messages. Every number comes from src/lib/results.ts.
-
-const firstTeEn = CALLS.find((c) => c.teEn !== null)!;
-const firstEnTe = CALLS.find((c) => c.enTe !== null)!;
-const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
-
-const DIRECTIONS = [
-  {
-    title: 'Caller to agent',
-    note: "The caller's language becomes English speech.",
-    tone: 'border-te',
-    stats: [
-      { value: '1.36 s', label: 'Silence on a real phone', detail: 'after the caller stops, median, network included (call 12)' },
-      { value: seconds(firstTeEn.teEn!), label: 'In the first real call', detail: '30 Nov, before the speed work' },
-      { value: '2 steps', label: 'Per sentence', detail: 'Saaras goes straight from Indian-language speech to English text, then the voice' },
-      { value: `${NUMBERS.length} of ${NUMBERS.length}`, label: 'Spoken numbers heard right', detail: 'order and phone numbers, rupees, times' },
-    ],
-  },
-  {
-    title: 'Agent to caller',
-    note: "English speech becomes the caller's everyday language.",
-    tone: 'border-en',
-    stats: [
-      { value: '1.89 s', label: 'First Telugu word', detail: "from the agent's first word, median, not cached (robot call, 3 Dec); 2.47 s worst" },
-      { value: seconds(firstEnTe.enTe!), label: 'In the first two-way call', detail: '1 Dec; measured from the agent going quiet, so not the same clock' },
-      { value: '3 steps', label: 'Per sentence', detail: "speech to text, English to the caller's language, then the voice; replies go clause by clause" },
-      { value: '~0.65 s', label: 'The translate step', detail: 'sarvam-translate, since 3 Dec' },
-    ],
-  },
-];
 
 const STEPS = [
   {
@@ -59,14 +29,11 @@ const STACK = [
   { name: 'Bolna', logo: '/logos/bolna.svg', text: 'The AI voice agent that talks first, then sends the summary and transfers the call' },
   { name: 'Twilio', logo: '/logos/twilio.svg', text: 'Phone numbers, both call legs, live call audio and the browser Voice SDK' },
   { name: 'Sarvam AI', logo: '/logos/sarvam.svg', text: 'Saaras hears, Sarvam Translate translates, Bulbul speaks' },
-  { name: 'Python', logo: '/logos/python.svg', text: `The whole server: ${PROJECT.codeLines.toLocaleString('en-IN')} lines of code` },
+  { name: 'Python', logo: '/logos/python.svg', text: 'The whole server, asyncio throughout' },
   { name: 'FastAPI', logo: '/logos/fastapi.svg', text: 'Webhooks, and the websockets that carry call audio' },
   { name: 'NumPy', logo: '/logos/numpy.svg', text: 'Audio maths: loudness, echo guard, resampling' },
   { name: 'pytest', logo: '/logos/pytest.svg', text: `${PROJECT.tests} tests, all with fake providers, so they cost nothing` },
   { name: 'GitHub Actions', logo: '/logos/githubactions.svg', text: 'Tests and lint on every push' },
-  { name: 'uv', logo: '/logos/uv.svg', text: 'Python packages and scripts' },
-  { name: 'Ruff', logo: '/logos/ruff.svg', text: 'Lint and formatting' },
-  { name: 'ngrok', logo: '/logos/ngrok.svg', text: 'A public address for the laptop server during early tests; the live server now runs on Render' },
 ];
 
 function SectionHead({ id, title, text }: { id?: string; title: string; text?: string }) {
@@ -168,36 +135,6 @@ export default function HomePage() {
           </p>
         </section>
 
-        {/* The numbers, one column per direction of the call. */}
-        <section>
-          <SectionHead title="Two directions, measured on calls" text="Caller to agent runs from the caller going quiet to the agent hearing English. Agent to caller now runs from the agent's first word, because replies are translated clause by clause while the agent is still talking." />
-          <div className="mt-8 grid gap-10 md:grid-cols-2">
-            {DIRECTIONS.map((d) => (
-              <div key={d.title} className={`border-t-2 pt-5 ${d.tone}`}>
-                <h3 className="text-lg font-semibold">{d.title}</h3>
-                <p className="mt-1 text-sm text-neutral-600">{d.note}</p>
-                <dl className="mt-5 divide-y divide-neutral-200">
-                  {d.stats.map((s) => (
-                    <div key={s.label} className="flex items-baseline justify-between gap-4 py-3">
-                      <div>
-                        <dt className="text-sm font-medium">{s.label}</dt>
-                        <dd className="text-xs text-neutral-600">{s.detail}</dd>
-                      </div>
-                      <p className="font-display text-2xl font-semibold whitespace-nowrap">{s.value}</p>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ))}
-          </div>
-          <p className="mt-6 max-w-2xl text-xs text-neutral-600">
-            Caller-to-agent is from real phone calls. Agent-to-caller is from a robot call (two simulated phones, real Sarvam
-            models) and adds about 0.45 s of network on a real call; it has not yet been measured on a recorded two-person
-            call. A Bolna transfer reached Crossline {PROJECT.handoffSeconds} s after
-            Bolna sent its summary (call 6).
-          </p>
-        </section>
-
         <section className="flex flex-col gap-6">
           <SectionHead
             title="Ten Indian languages, one English agent"
@@ -241,7 +178,7 @@ export default function HomePage() {
           <SectionHead
             id="design"
             title="How it is built"
-            text="The low-level design: who talks to whom during a hand-off, every module the audio passes through, and the timing of one sentence."
+            text="The low-level design: who talks to whom during a hand-off, and every module the audio passes through."
           />
 
           <div className="flex flex-col gap-5">
@@ -284,35 +221,6 @@ export default function HomePage() {
             <AudioPath />
           </div>
 
-          <div className="flex flex-col gap-5">
-            <SubHead
-              title="One sentence in time"
-              text="One turn each way from robot call 2, in ms after the speaker went quiet. Speech-to-text starts 0.2 s into the pause (early start), so on the caller's side it is done before the pause is over."
-            />
-            <div className="grid gap-10 lg:grid-cols-2">
-              <div>
-                <p className="mb-3 text-sm font-semibold text-te">Caller to agent: &ldquo;My order number is 567.&rdquo;</p>
-                <TurnTimeline direction="teEn" />
-              </div>
-              <div>
-                <p className="mb-3 text-sm font-semibold text-en">Agent to caller: &ldquo;Sorry about that. Can you tell me your order number?&rdquo;</p>
-                <TurnTimeline direction="enTe" />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="flex flex-col gap-6">
-          <SectionHead title="Faster, call by call" text="The median for every test call that connected, oldest first. Each row names what changed before that call." />
-          <div className="flex flex-wrap gap-5 text-xs text-neutral-600">
-            <span className="inline-flex items-center gap-2">
-              <span className="size-2.5 rounded-full bg-te" /> Caller to agent
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="size-2.5 rounded-full bg-en" /> Agent to caller
-            </span>
-          </div>
-          <SpeedChart />
         </section>
 
         <section className="flex flex-col gap-6">
@@ -338,7 +246,7 @@ export default function HomePage() {
         </section>
 
         <section className="flex flex-col gap-6">
-          <SectionHead title="Built with" text={`${PROJECT.tests} tests and ${PROJECT.commits} small commits, each checked on GitHub.`} />
+          <SectionHead title="Built with" text={`${PROJECT.tests} tests, all with fake providers, run on every push.`} />
           <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
             {STACK.map((s) => (
               <li key={s.name} className="flex items-start gap-3">
