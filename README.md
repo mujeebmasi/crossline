@@ -97,6 +97,7 @@ Each of these came from a real call going wrong:
 - **Barge-in:** a second of real speech over a translation stops it and drops the rest of that reply. A short "haan", "okay" or cough lets it play on (call 16: short words cut replies off). Each call counts these overlaps.
 - **Mid-sentence pauses:** the first piece of a caller's turn always goes out at once, since their clock starts when they stop. A later piece is held 350 ms, and if the caller carries on in that time, it's joined to what comes next and translated as one sentence. On call 16, "Ah, four days." and "If the order comes first, I will not refund." were split at a pause and each lost its meaning; a split right after the first piece can still happen, as the price of a fast first answer.
 - **No talking into someone's ear:** a translation waits, up to 5 s, until the listener finishes their sentence.
+- **"One moment":** when the caller finishes a turn, they hear a short cached "ఒక్క క్షణం" in their own language, so the wait for the agent's answer has an owner instead of being dead air. Once per turn, under 1.5 s, never over a reply already on its way, and it stops the instant the caller speaks again.
 - **Marks:** Crossline knows what each person has actually heard.
 - **Hold message and clean hang-ups** when someone doesn't answer.
 - **Twilio webhook signatures** are checked, so nobody can fake a call.

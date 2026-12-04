@@ -644,3 +644,11 @@ def test_a_later_piece_is_held_350_ms_to_be_joined_by_default():
     # Call 16: a pause mid-sentence split it, and each half was mistranslated.
     # Senior review: hold only later pieces of a turn, and only 350 ms.
     assert Settings(_env_file=None).caller_rejoin_ms == 350
+
+
+def test_the_caller_hears_one_moment_by_default_and_it_can_be_turned_off():
+    from crossline.app import create_app
+
+    on = create_app(Settings(_env_file=None))
+    assert on.state.acknowledge is not None
+    assert create_app(Settings(_env_file=None, ack_message="")).state.acknowledge is None

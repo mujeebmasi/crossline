@@ -18,6 +18,14 @@ HOLD_WRITTEN = {
     "hi": "कृपया प्रतीक्षा करें, हम आपको हमारी टीम से जोड़ रहे हैं।",
 }
 
+# Said to the caller once per turn, the moment they finish: the wait for the
+# agent's answer has an owner (senior review). Kept under 1.5 s.
+ACK_EN = "One moment."
+ACK_WRITTEN = {
+    "te": "ఒక్క క్షణం.",
+    "hi": "एक पल।",
+}
+
 # When the agent is busy or doesn't answer; then the call ends.
 UNAVAILABLE_EN = "Sorry, nobody is available right now. We will call you back."
 UNAVAILABLE_WRITTEN = {

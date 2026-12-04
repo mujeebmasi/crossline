@@ -457,3 +457,15 @@ async def test_a_sound_too_short_to_be_speech_is_passed_on_as_noise():
     await leg.handle(start_message())
     await feed(leg, silence(400) + speech(100) + silence(700))
     assert any(isinstance(e, NoiseIgnored) for e in events) and leg.noise_ignored == 1
+
+
+async def test_an_acknowledgement_stops_as_soon_as_the_caller_speaks():
+    # Senior review: "one moment" is never worth talking over a caller.
+    wire = Wire()
+    leg = PhoneLeg(wire.send)
+    await leg.handle(start_message())
+    await feed(leg, silence(400))
+    await leg.play(b"\x00\x10" * 16000, 16000, soft=True)
+    await feed(leg, speech(100) + silence(100))  # the first sound of them speaking
+    assert len(wire.events("clear")) == 1 and not leg.playing
+    assert leg.barge_ins == 0  # not a reply they talked over

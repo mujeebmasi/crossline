@@ -33,12 +33,15 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
+from crossline.acknowledge import Acknowledgement
 from crossline.bridge import Bridge
 from crossline.briefings import BriefingStore, briefing_from_webhook
 from crossline.config import Settings
 from crossline.interpreter import Interpreter
 from crossline.languages import CallLanguage
 from crossline.messages import (
+    ACK_EN,
+    ACK_WRITTEN,
     HOLD_EN,
     HOLD_WRITTEN,
     UNAVAILABLE_EN,
@@ -202,6 +205,9 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
 
     hold = messages(settings.hold_message, HOLD_EN, HOLD_WRITTEN)
     unavailable = messages(settings.unavailable_message, UNAVAILABLE_EN, UNAVAILABLE_WRITTEN)
+    # One for the server: each language's clip is made once, for every call.
+    ack = messages(settings.ack_message, ACK_EN, ACK_WRITTEN)
+    app.state.acknowledge = Acknowledgement(ack) if ack else None
 
     def public_base(request: Request) -> str:
         """Where Twilio reaches this server, e.g. https://abc.ngrok-free.app."""
@@ -248,6 +254,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             stream_voice=settings.stream_tts,
             clause_guard=settings.agent_phrase_pause_ms > 0,
             caller_rejoin_ms=settings.caller_rejoin_ms or None,
+            acknowledge=app.state.acknowledge,
             prepare=prepare_replies if phrases else None,
         )
         app.state.bridges[bridge_id] = bridge

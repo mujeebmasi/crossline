@@ -2,7 +2,7 @@
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from crossline.messages import HOLD_EN, UNAVAILABLE_EN
+from crossline.messages import ACK_EN, HOLD_EN, UNAVAILABLE_EN
 
 
 class Settings(BaseSettings):
@@ -104,6 +104,9 @@ class Settings(BaseSettings):
     # or doesn't answer (then the caller is hung up). Written in English; the caller
     # hears them in their language (Telugu and Hindi written out, others translated).
     hold_message: str | None = HOLD_EN
+    # Said to the caller (in their language) once per turn, the moment they finish,
+    # so the wait for the agent's answer isn't dead air. Empty: off.
+    ack_message: str | None = ACK_EN
     unavailable_message: str | None = UNAVAILABLE_EN
     # Played to the agent (in their language) if the caller can't be reached
     # (only when Crossline phones the caller itself, with POST /bridge/start).

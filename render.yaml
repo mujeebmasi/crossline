@@ -69,6 +69,9 @@ services:
       # A later piece of a caller's turn is held 350 ms; carried on: one sentence.
       - key: CROSSLINE_CALLER_REJOIN_MS
         value: "350"
+      # "One moment" to the caller once per turn, when they finish (empty: off).
+      - key: CROSSLINE_ACK_MESSAGE
+        value: "One moment."
       # The agent's speech streams to Saaras realtime: finished sentences are
       # translated before they stop talking; falls back to REST on any failure.
       - key: CROSSLINE_AGENT_STREAMING_STT

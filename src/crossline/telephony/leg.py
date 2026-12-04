@@ -62,6 +62,7 @@ class PhoneLeg:
         self._detector = detector or TurnDetector(sample_rate=PIPELINE_RATE)
         self._resample_in = StreamingResampler(twilio.SAMPLE_RATE, PIPELINE_RATE)
         self._pending_marks: set[str] = set()
+        self._soft_marks: set[str] = set()  # clips that stop as soon as the person speaks
         self._marks_sent = 0
         self.stream_sid: str | None = None
         self.call_sid: str | None = None
@@ -175,6 +176,7 @@ class PhoneLeg:
             await self._detected(events)
         elif isinstance(event, twilio.Mark):
             self._pending_marks.discard(event.name)
+            self._soft_marks.discard(event.name)
             if not self._pending_marks and not self._streaming:
                 self._played.set()
                 self._echo_tail_left_ms = self.echo_tail_ms
@@ -218,6 +220,8 @@ class PhoneLeg:
                 if self.on_interrupt is not None and self.interruptible:
                     await self.on_interrupt()
             elif isinstance(event, SpeechStarted):
+                if self._only_soft_playing:
+                    await self.clear()  # "one moment" is never worth talking over them
                 if self._on_turn:
                     await self._on_turn(event)  # e.g. to warm connections early
             elif isinstance(event, (TurnEnded, TurnMayEnd, TurnDone)) and self._on_turn:
@@ -227,8 +231,16 @@ class PhoneLeg:
                 if self._on_turn:
                     await self._on_turn(event)  # a translation held for it can go now
 
-    async def play(self, pcm16: bytes, sample_rate: int) -> str:
-        """Send speech to the caller in 20 ms pieces, followed by a mark. Returns the mark name."""
+    @property
+    def _only_soft_playing(self) -> bool:
+        pending = self._pending_marks
+        return bool(pending) and pending <= self._soft_marks and not self._streaming
+
+    async def play(self, pcm16: bytes, sample_rate: int, soft: bool = False) -> str:
+        """Send speech to the caller in 20 ms pieces, followed by a mark. Returns the mark name.
+
+        `soft`: a clip that stops the moment this person starts speaking (any sound,
+        not a second of it), e.g. an acknowledgement."""
         if self.stream_sid is None:
             raise RuntimeError("no Twilio stream yet (the 'start' message hasn't arrived)")
         resampler = StreamingResampler(sample_rate, twilio.SAMPLE_RATE)
@@ -238,7 +250,10 @@ class PhoneLeg:
                 await self._send(
                     twilio.media_message(self.stream_sid, audio[i : i + twilio.FRAME_BYTES])
                 )
-            return await self._send_mark()
+            name = await self._send_mark()
+            if soft:
+                self._soft_marks.add(name)
+            return name
 
     async def _send_mark(self) -> str:
         """Twilio echoes the mark once everything sent before it has been heard."""
@@ -270,6 +285,7 @@ class PhoneLeg:
         if self.stream_sid is not None:
             await self._send(twilio.clear_message(self.stream_sid))
         self._pending_marks.clear()
+        self._soft_marks.clear()
         # What already played can still come back through the phone's mic.
         self._echo_tail_left_ms = self.echo_tail_ms
         # Drop the rest of a stream; its owner sees stream_chunk return False and

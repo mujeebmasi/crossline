@@ -475,3 +475,82 @@ async def test_only_the_caller_s_pieces_are_joined_when_they_carry_on():
     assert bridge._to_agent.rejoin_ms == 1000
     assert bridge._to_caller.rejoin_ms is None  # the agent's leg has its clause rules
     await bridge.leg_ended("caller")
+
+
+# Senior review: cover the people part of the wait. When the caller finishes a turn
+# they hear a short "one moment" in their language, once per turn; never over a
+# reply that's already on its way, never longer than 1.5 s, made once and reused.
+async def caller_says(leg: PhoneLeg, *pieces: bytes) -> None:
+    for message in media_messages(b"".join(pieces)):
+        await leg.handle(message)
+
+
+async def connected_with_ack(ack):
+    bridge, _, to_caller_tts = make_bridge(acknowledge=ack)
+    caller, caller_wire = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    return bridge, caller, caller_wire, to_caller_tts
+
+
+async def settle(bridge) -> None:
+    await bridge.drain()
+    await asyncio.sleep(0.05)
+
+
+async def test_the_caller_hears_one_moment_once_per_turn():
+    from crossline.acknowledge import Acknowledgement
+    from crossline.messages import Messages
+
+    ack = Acknowledgement(Messages("One moment.", {"te": "ఒక్క క్షణం."}))
+    bridge, caller, wire, tts = await connected_with_ack(ack)
+    await caller_says(caller, silence(400), speech(1000), silence(700))  # a turn
+    await caller_says(caller, speech(1000), silence(700))  # carried on: same turn
+    await settle(bridge)
+    assert wire.count("mark") == 1 and ("ఒక్క క్షణం.", "te") in tts.said
+    await caller_says(caller, silence(3000), speech(1000), silence(700))  # a new turn
+    await settle(bridge)
+    assert wire.count("mark") == 2
+    await bridge.leg_ended("caller")
+
+
+async def test_no_acknowledgement_while_a_reply_plays_to_the_caller():
+    from crossline.acknowledge import Acknowledgement
+    from crossline.messages import Messages
+    from crossline.turn.detector import TurnDetector
+
+    bridge, caller, wire, _ = await connected_with_ack(Acknowledgement(Messages("One moment.")))
+    caller.use_detector(TurnDetector(sample_rate=16000, interrupt_ms=1000))  # the app's setting
+    await caller.play(b"\x00\x10" * 32000, 16000)  # the agent's answer is playing
+    await caller_says(caller, silence(400), speech(800), silence(700))
+    await settle(bridge)
+    assert wire.count("mark") == 1  # only the reply
+    await bridge.leg_ended("caller")
+
+
+async def test_an_acknowledgement_longer_than_one_and_a_half_seconds_is_never_played():
+    from crossline.acknowledge import Acknowledgement
+    from crossline.messages import Messages
+
+    long = "Please hold on a moment while we translate what you said for our agent. " * 3
+    bridge, caller, wire, _ = await connected_with_ack(Acknowledgement(Messages.fixed(long)))
+    await caller_says(caller, silence(400), speech(1000), silence(700))
+    await settle(bridge)
+    assert wire.count("mark") == 0
+    await bridge.leg_ended("caller")
+
+
+async def test_the_acknowledgement_is_made_once_and_reused_across_calls():
+    from crossline.acknowledge import Acknowledgement
+    from crossline.messages import Messages
+
+    ack = Acknowledgement(Messages("One moment.", {"te": "ఒక్క క్షణం."}))
+    made = 0
+    for _ in range(2):
+        bridge, caller, _, tts = await connected_with_ack(ack)
+        await caller_says(caller, silence(400), speech(1000), silence(700))
+        await settle(bridge)
+        made += tts.said.count(("ఒక్క క్షణం.", "te"))
+        await bridge.leg_ended("caller")
+    assert made == 1

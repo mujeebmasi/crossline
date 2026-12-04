@@ -15,6 +15,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 
+from crossline.acknowledge import Acknowledgement
 from crossline.interpreter import Interpreter, TurnRecord
 from crossline.languages import CallLanguage, script_language
 from crossline.messages import Messages
@@ -58,8 +59,12 @@ class Bridge:
         # The caller carrying on within this many ms, before the last piece played:
         # the two pieces are one sentence (see Interpreter). None: off.
         caller_rejoin_ms: float | None = None,
+        # "One moment" to the caller when they finish a turn (None: off).
+        acknowledge: Acknowledgement | None = None,
     ) -> None:
         self.id = bridge_id
+        self.acknowledge = acknowledge
+        self._acks: set[asyncio.Task] = set()
         self.caller_rejoin_ms = caller_rejoin_ms
         self.clause_guard = clause_guard
         self.prepare = prepare
@@ -140,6 +145,7 @@ class Bridge:
             stream_voice=self.stream_voice,
             on_understood=self._caller_understood,
             rejoin_ms=self.caller_rejoin_ms,
+            on_new_turn=self._caller_turn_started if self.acknowledge else None,
         )
         self._to_caller = Interpreter(
             self.agent_to_caller,
@@ -157,6 +163,7 @@ class Bridge:
         self._to_agent.warm_now()  # both directions' connections, before anyone speaks
         self._to_caller.warm_now()
         self._prepare_replies()
+        self._prepare_acknowledgement()
         if self.briefing:
             text = await self._briefing_for_agent(self.briefing)
             tts = self.caller_to_agent.tts
@@ -173,6 +180,39 @@ class Bridge:
             self.agent_to_caller.target = self.language.current
             log.info("bridge %s: replies now in %s", self.id, self.language.current)
             self._prepare_replies()
+            self._prepare_acknowledgement()
+
+    def _prepare_acknowledgement(self) -> None:
+        """Make the "one moment" clip in the caller's language ahead, in the background."""
+        if self.acknowledge is None or self.ended:
+            return
+        clip = self.acknowledge.clip(self.agent_to_caller.tts, self.language.current)
+        task = asyncio.create_task(clip)
+        self._preparing.add(task)
+        task.add_done_callback(self._preparing.discard)
+
+    async def _caller_turn_started(self) -> None:
+        """The caller finished the first piece of a turn: tell them we're on it,
+        without holding up its translation."""
+        task = asyncio.create_task(self._say_one_moment())
+        self._acks.add(task)
+        task.add_done_callback(self._acks.discard)
+
+    def _reply_on_its_way(self) -> bool:
+        return (
+            self.caller is None
+            or self.caller.playing
+            or bool(self._to_caller and self._to_caller.pending)
+        )
+
+    async def _say_one_moment(self) -> None:
+        if self.ended or self._reply_on_its_way():
+            return  # the agent's answer is already coming: it says more than "one moment"
+        clip = await self.acknowledge.clip(self.agent_to_caller.tts, self.language.current)
+        if clip is None or self.ended or self._reply_on_its_way():
+            return
+        await self.caller.play(clip.pcm16, clip.sample_rate, soft=True)
+        log.info("bridge %s: told the caller one moment", self.id)
 
     def _prepare_replies(self) -> None:
         """Common replies, made ahead in the caller's language, in the background."""
@@ -284,7 +324,7 @@ class Bridge:
         if self.ended:
             return
         self.ended = True
-        for task in list(self._preparing):
+        for task in list(self._preparing) + list(self._acks):
             task.cancel()  # nobody is left to say them to
         for interpreter in (self._to_agent, self._to_caller):
             if interpreter:

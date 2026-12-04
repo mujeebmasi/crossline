@@ -350,14 +350,16 @@ class Interpreter:
         self._early.clear()
         return match
 
+    @property
+    def pending(self) -> bool:
+        """Something of a reply is being translated, queued, held or played."""
+        return self._busy or not self._queue.empty() or bool(self._held_text) or self.output.playing
+
     async def interrupted(self) -> None:
         """The listener started talking over this reply: drop what is still pending of
         it (being translated, queued, held, about to play) instead of saying it after
         they finish, on top of their new sentence (senior review, round 4)."""
-        pending = (
-            self._busy or not self._queue.empty() or bool(self._held_text) or self.output.playing
-        )
-        if self.closed or not pending:
+        if self.closed or not self.pending:
             return
         self.overlaps += 1
         self._epoch += 1
