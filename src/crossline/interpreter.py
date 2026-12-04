@@ -64,6 +64,7 @@ class Piece:
     turn: TurnEnded
     at: float  # perf_counter when it ended
     superseded: bool = False  # joined to the next piece: not said on its own
+    holdable: bool = True  # False for the first piece of a turn: it always goes out
 
 
 @dataclass
@@ -171,13 +172,21 @@ class Interpreter:
         # Text of a piece from a speech-to-text stream (None: it didn't hear it, so
         # the piece is transcribed as usual). Pairs with `on_clause`.
         streamed: Callable[[TurnEnded], Awaitable[str | None]] | None = None,
-        # A speaker who starts again within this many ms of a turn ending, before its
-        # translation plays, was pausing mid-sentence: the two pieces are translated
-        # as one (call 16: "Ah, four days." + "If the order comes first, I will not
-        # refund."). None: every turn is its own sentence.
+        # A later piece of a turn (never the first) is held this many ms after it
+        # ends: if the speaker starts again meanwhile, they were pausing mid-sentence
+        # and the two pieces are translated as one (call 16: "Ah, four days." + "If
+        # the order comes first, I will not refund."). None: no joining.
         rejoin_ms: float | None = None,
+        # A piece starting within this many ms of the last one's speech carries on the
+        # same turn; otherwise it starts a new one (the other person spoke between).
+        continue_ms: float = 1500,
+        # Told when the speaker starts a new turn (its first piece), e.g. to say
+        # "one moment" to them (senior review): once per turn, not per piece.
+        on_new_turn: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.rejoin_ms = rejoin_ms
+        self.continue_ms, self.on_new_turn = continue_ms, on_new_turn
+        self._last_end_ms: float | None = None  # the last piece's speech end (audio clock)
         self._unplayed: Piece | None = None  # the last turn, until its voice goes out
         self._resuming = False  # the speaker started again after it: maybe the same sentence
         self.streamed = streamed
@@ -234,6 +243,13 @@ class Interpreter:
             turn = TurnEnded(b"", 16000, 0.0, turn.at_ms, reason="done")
         at = time.perf_counter() if detected_at is None else detected_at
         piece = None
+        continues = True
+        if not held and not self.clause_guard and turn.pcm16:
+            continues = (
+                self._last_end_ms is not None
+                and turn.started_at_ms - self._last_end_ms <= self.continue_ms
+            )
+            self._last_end_ms = turn.ended_at_ms - turn.endpoint_ms
         if self.rejoin_ms and not held and not self.clause_guard and turn.pcm16:
             if self._resuming and self._can_rejoin():
                 before = self._unplayed
@@ -246,8 +262,12 @@ class Interpreter:
                     reason="joined",
                 )
                 log.info("%s: the speaker carried on: joined with the piece before", self.name)
-            piece = self._unplayed = Piece(turn, at)
+            # The first piece of a turn goes out at once: the speaker's clock starts
+            # when they stop (senior review). Only later pieces wait to be joined.
+            piece = self._unplayed = Piece(turn, at, holdable=continues)
         self._resuming = False
+        if not continues and self.on_new_turn is not None:
+            await self.on_new_turn()
         early = self._take_early(turn.pcm16)
         if early is None and self.clause_guard and turn.pcm16 and not held:
             # Hear this piece now, not after the last piece's voice has gone out.
@@ -263,7 +283,7 @@ class Interpreter:
     def _can_rejoin(self) -> bool:
         """The last turn hasn't started playing and ended only just now."""
         last = self._unplayed
-        if not self.rejoin_ms or last is None or last.superseded:
+        if not self.rejoin_ms or last is None or last.superseded or not last.holdable:
             return False
         return (time.perf_counter() - last.at) * 1000 <= self.rejoin_ms
 

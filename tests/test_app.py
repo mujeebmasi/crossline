@@ -640,6 +640,7 @@ def test_talking_over_a_reply_needs_a_second_of_speech_by_default():
     assert turn_detector(Settings(_env_file=None, interrupt_ms=300)).interrupt_ms == 300
 
 
-def test_a_caller_who_carries_on_within_a_second_is_joined_by_default():
-    # Call 16: a 0.5 s pause mid-sentence split it, and each half was mistranslated.
-    assert Settings(_env_file=None).caller_rejoin_ms == 1000
+def test_a_later_piece_is_held_350_ms_to_be_joined_by_default():
+    # Call 16: a pause mid-sentence split it, and each half was mistranslated.
+    # Senior review: hold only later pieces of a turn, and only 350 ms.
+    assert Settings(_env_file=None).caller_rejoin_ms == 350
