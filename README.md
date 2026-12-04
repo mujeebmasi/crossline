@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml/badge.svg)](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
-![Tests: 215](https://img.shields.io/badge/tests-215%20passing-brightgreen)
+![Tests: 358](https://img.shields.io/badge/tests-358%20passing-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A live phone interpreter for the moment an AI voice agent hands a caller to a human.**
@@ -18,16 +18,25 @@ Voice AI agents (like [Bolna](https://www.bolna.ai)'s) answer most customer call
 **Crossline joins the call at the transfer and translates both ways, live, on an ordinary phone call.** Before the two are connected, the agent hears the AI's summary of the call in English. No app on either side.
 
 ## Results
+**Where the wait goes.** On a two-person call (call 14, both legs recorded) the caller waited **9.7 to 11.3 s** for each answer. About **3.5 s** of that was Crossline and the phone network, in both directions. The other **6 to 8 s was two people** listening, thinking and speaking. The design is built around that: translate early, never talk into someone's ear, never guess a number.
+
+| Path | p50 | p90 | How measured |
+|---|---|---|---|
+| Caller → agent, real phone, network included | **1.36 s** | 1.52 s (slowest of 5) | Twilio two-channel recording, call 12; call 13 gave 1.28–1.36 s |
+| Agent → caller, not cached | **1.89 s** | 2.47 s (slowest of 3) | Robot call, real Sarvam. From the agent's *first word*, so it overlaps the agent still talking. Add ~0.45 s of network |
+| Agent → caller, stock phrase from the cache | about 1 s | not enough turns yet | One run ("Thank you." in 0.98 s). Cache hits are reported apart |
+| Agent → caller, before 3 Dec | 1.75 s | 3.94 s (slowest of 6) | Call 10, from the agent going quiet; one translate stall |
+
+Honest limits: runs so far have only a handful of turns, so the p90 column is the slowest turn, not a true 90th percentile. The new agent → caller figures are from a robot call and have **not yet been measured on a recorded two-person call**; that is the next test.
+
 | | |
 |---|---|
-| Caller → agent (their language → English) | **0.75 s** median, from the caller stopping to the agent hearing English (first real call: 2.17 s) |
-| Agent → caller (English → their language) | **1.56 s** median |
 | Real Bolna hand-off | Works end to end: summary webhook → transfer → live translation; the call reached Crossline 5.7 s after the summary |
 | Languages | **10 Indian languages** (Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia); Telugu, Hindi and Tamil tested end to end |
-| Spoken numbers | **8 / 8** right (order and phone numbers, rupees, kilos, days, a time) |
-| Tests | **215**, all with fake providers (free), CI on every push |
+| Spoken numbers | **8 / 8** right in robot tests, and 546 and 567 right on real voices. Sentences with a number, money, date or name are never sent early or served from the phrase cache on a near match |
+| Tests | **358**, all with fake providers (free), CI on every push |
 
-Medians over each call's sentences, from Crossline's per-stage timing log. Robot calls (two simulated phones, real Sarvam models); real phone calls add about 0.1–0.3 s of network. Every call is written up, with what changed before it, in the [website](https://crossline-jet.vercel.app)'s call log.
+Server-side medians for every call are in the [website](https://crossline-jet.vercel.app)'s call log, with what changed before each one.
 
 ## How a hand-off works
 1. The caller talks to **Bolna's AI agent** and asks for a person.
@@ -79,7 +88,7 @@ Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/mujeebmasi/crossline && cd crossline
 uv sync
-uv run pytest                                   # 215 tests, fake providers: free, no keys
+uv run pytest                                   # 358 tests, fake providers: free, no keys
 uv run python scripts/robot_call.py --fake      # a two-person call between two robot phones, free
 ```
 With a Sarvam key in `.env` (see [.env.example](.env.example)):

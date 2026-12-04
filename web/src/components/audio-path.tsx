@@ -119,10 +119,10 @@ const NODES: Node[] = [
     facts: ['About 0.2 to 0.5 s'],
   },
   {
-    id: 'mayura-en', title: ['Mayura'], sub: ['English →', "caller's language"], x: SLOTS[1], y: ROW2, w: SLOT_W, h: ROW_H, tone: 'en',
-    file: 'providers/sarvam.py (SarvamTranslator)', heading: 'Mayura, modern-colloquial',
-    body: 'English to the language the caller actually speaks day to day, keeping common English words like "order", the way most Indian callers talk.',
-    facts: ['About 0.65 to 0.75 s: the slowest step, and the next one to speed up'],
+    id: 'mayura-en', title: ['Sarvam', 'Translate'], sub: ['English →', "caller's language"], x: SLOTS[1], y: ROW2, w: SLOT_W, h: ROW_H, tone: 'en',
+    file: 'providers/sarvam.py (SarvamTranslator)', heading: 'sarvam-translate, formal style',
+    body: "English to the caller's language, in plain full sentences. Mayura's colloquial style was tried first, but it mixed in English words and dropped some (call 14), so it was replaced on 3 Dec.",
+    facts: ['About 0.65 s: still the slowest step', 'A stalled request is re-sent after 1 s, and replies are translated clause by clause'],
   },
   {
     id: 'bulbul-en', title: ['Bulbul v4', 'Flash'], sub: ["caller's voice,", 'streamed'], x: SLOTS[0], y: ROW2, w: SLOT_W, h: ROW_H, tone: 'en',
@@ -159,7 +159,7 @@ const NODES: Node[] = [
     id: 'sarvam', title: ['Sarvam client'], sub: ['one shared', 'connection pool'], x: SLOTS[0] + 366, y: 287, w: 152, h: 100, tone: 'core',
     file: 'providers/sarvam.py, providers/registry.py', heading: 'Sarvam client and providers',
     body: 'Every Sarvam request goes through one shared HTTP connection pool, so calls reuse a warm connection instead of paying for a new handshake.',
-    facts: ['Speech-to-text, translation and voice are plain interfaces, picked by name in settings', 'Tests swap in fakes, so 182 tests cost nothing'],
+    facts: ['Speech-to-text, translation and voice are plain interfaces, picked by name in settings', 'Tests swap in fakes, so 358 tests cost nothing'],
   },
 ];
 

@@ -68,7 +68,7 @@ export function SpeedChart() {
   const max = 2500;
   const pos = (v: number) => `${(v / max) * 100}%`;
   return (
-    <div role="img" aria-label="Median time per test call, from 2,174 ms in call 1 to 752 ms in robot call 2 for caller to agent, and from 1,910 ms to 1,558 ms for agent to caller.">
+    <div role="img" aria-label="Median time per test call. Caller to agent falls from 2,174 ms in call 1 to about 900 ms on the 3 December calls; agent to caller from 1,910 ms to 1,558 ms.">
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,5fr)] gap-4" aria-hidden="true">
         <span />
         <Ticks ticks={[0, 500, 1000, 1500, 2000, 2500]} max={max} />

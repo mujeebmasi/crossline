@@ -46,6 +46,11 @@ export const CALLS: Call[] = [
   { call: 'Robot 2', date: '2 Dec', change: 'Early start after 0.2 s of quiet', teEn: 752, enTe: 1558, outcome: '0.2 to 0.3 s faster on every turn; 567 heard right' },
   { call: 'Robot 3', date: '3 Dec', change: 'A Hindi caller; the summary is in English', teEn: 815, enTe: 1531, outcome: 'Started in Telugu, switched to Hindi after the first sentence; every reply in Hindi' },
   { call: 'Robot 4', date: '3 Dec', change: "A Tamil caller; Bolna's summary in Tamil", teEn: 823, enTe: 1493, outcome: 'Started in Tamil from the summary; every reply in Tamil' },
+  { call: 'Call 9', date: '3 Dec', change: 'First call on the cloud server (Render, Singapore); one phone', teEn: 985, enTe: null, outcome: 'Fastest real phone call so far; 546 heard as 546' },
+  { call: 'Call 10', date: '3 Dec', change: 'Two people: Mustafa on a phone, Mujeeb in the browser', teEn: 884, enTe: 1754, outcome: 'Both ways work; one Mayura stall (3.9 s); QuickKart misheard; the caller waited 10 to 12 s per answer' },
+  { call: 'Call 12', date: '3 Dec', change: 'One phone, recorded: real silence measured at Twilio', teEn: 965, enTe: null, outcome: '1.36 s median of real silence, network included; a 0.1 s blip cut one translation off (fixed)' },
+  { call: 'Call 13', date: '3 Dec', change: 'Barge-in fix', teEn: 955, enTe: null, outcome: 'Every reply played to the end; 0 interruptions' },
+  { call: 'Call 14', date: '3 Dec', change: 'Two people, both legs recorded', teEn: null, enTe: null, outcome: 'Machine and network about 3.5 s per round trip; the other 6 to 8 s was people. Laptop-mic noise made fake words (fixed)' },
 ];
 
 // The robot call with the latest speed work, used for the headline numbers.
@@ -95,7 +100,28 @@ export const NUMBERS = [
   { telugu: 'సాయంత్రం ఆరున్నరకు డెలివరీ చేయండి.', meaning: 'deliver at 6:30 pm' },
 ];
 
-// The repo on 2 Dec.
-export const PROJECT = { tests: 215, commits: 69, codeLines: 2598, testLines: 2663, handoffSeconds: 5.7 };
+// The repo on 4 Dec.
+export const PROJECT = { tests: 358, commits: 98, codeLines: 3914, testLines: 4304, handoffSeconds: 5.7 };
+
+// Call 14 (3 Dec): Mustafa waited 9.7 to 11.3 s for each answer. Split with the
+// agent leg's recording: about 3.5 s was Crossline and the phone network, and
+// the other 6 to 8 s was two people listening, thinking and speaking.
+export const ROUND_TRIP = {
+  totalLow: 9.7,
+  totalHigh: 11.3,
+  machine: 3.5,
+  peopleLow: 6,
+  peopleHigh: 8,
+};
+
+// Server-side speed, split so nothing is hidden. p90 needs more turns than we
+// have, so where a run had only a few turns the slowest turn is shown instead.
+export type Latency = { what: string; p50: string; p90: string; basis: string };
+export const LATENCY: Latency[] = [
+  { what: 'Caller to agent, real phone, network included', p50: '1.36 s', p90: '1.52 s (slowest)', basis: 'Twilio recording, call 12 (5 turns, slowest 1.52 s); call 13: 1.28 to 1.36 s' },
+  { what: 'Agent to caller, new path, not cached', p50: '1.89 s', p90: '2.47 s (slowest)', basis: "Robot call, real Sarvam, 3 turns (slowest shown). From the agent's first word, so it overlaps the agent still talking. Add about 0.45 s of network" },
+  { what: 'Agent to caller, a stock phrase from the cache', p50: 'about 1 s', p90: 'not enough turns yet', basis: 'One run: "Thank you." played in 0.98 s. Cache hits are reported apart from the rest' },
+  { what: 'Agent to caller, before 3 Dec', p50: '1.75 s', p90: '3.94 s (slowest)', basis: 'Call 10, 6 turns, from the agent going quiet; one translate stall' },
+];
 
 export const REPO_URL = 'https://github.com/mujeebmasi/crossline';

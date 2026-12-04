@@ -3,12 +3,11 @@ import { AudioPath } from '@/components/audio-path';
 import { CallReplay } from '@/components/call-replay';
 import { SpeedChart, TurnTimeline } from '@/components/charts';
 import { HandoffSequence } from '@/components/handoff-sequence';
-import { CALLS, HEADLINE_CALL, LANGUAGES, NUMBERS, PROJECT, REPO_URL } from '@/lib/results';
+import { CALLS, LANGUAGES, LATENCY, NUMBERS, PROJECT, REPO_URL, ROUND_TRIP } from '@/lib/results';
 
 // The home page: what Crossline does, how fast, and how it is built, down to
 // the modules and messages. Every number comes from src/lib/results.ts.
 
-const latest = CALLS.find((c) => c.call === HEADLINE_CALL)!;
 const firstTeEn = CALLS.find((c) => c.teEn !== null)!;
 const firstEnTe = CALLS.find((c) => c.enTe !== null)!;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
@@ -19,7 +18,7 @@ const DIRECTIONS = [
     note: "The caller's language becomes English speech.",
     tone: 'border-te',
     stats: [
-      { value: seconds(latest.teEn!), label: 'Translated voice starts', detail: 'after the caller stops, median' },
+      { value: '1.36 s', label: 'Silence on a real phone', detail: 'after the caller stops, median, network included (call 12)' },
       { value: seconds(firstTeEn.teEn!), label: 'In the first real call', detail: '30 Nov, before the speed work' },
       { value: '2 steps', label: 'Per sentence', detail: 'Saaras goes straight from Indian-language speech to English text, then the voice' },
       { value: `${NUMBERS.length} of ${NUMBERS.length}`, label: 'Spoken numbers heard right', detail: 'order and phone numbers, rupees, times' },
@@ -30,10 +29,10 @@ const DIRECTIONS = [
     note: "English speech becomes the caller's everyday language.",
     tone: 'border-en',
     stats: [
-      { value: seconds(latest.enTe!), label: 'Translated voice starts', detail: 'after the agent stops, median' },
-      { value: seconds(firstEnTe.enTe!), label: 'In the first two-way call', detail: '1 Dec, before the early start' },
-      { value: '3 steps', label: 'Per sentence', detail: "speech to text, English to the caller's language, then the voice" },
-      { value: '~0.7 s', label: 'The translate step', detail: 'the slowest part, and the next to speed up' },
+      { value: '1.89 s', label: 'First Telugu word', detail: "from the agent's first word, median, not cached (robot call, 3 Dec); 2.47 s worst" },
+      { value: seconds(firstEnTe.enTe!), label: 'In the first two-way call', detail: '1 Dec; measured from the agent going quiet, so not the same clock' },
+      { value: '3 steps', label: 'Per sentence', detail: "speech to text, English to the caller's language, then the voice; replies go clause by clause" },
+      { value: '~0.65 s', label: 'The translate step', detail: 'sarvam-translate, since 3 Dec' },
     ],
   },
 ];
@@ -59,7 +58,7 @@ const STEPS = [
 const STACK = [
   { name: 'Bolna', logo: '/logos/bolna.svg', text: 'The AI voice agent that talks first, then sends the summary and transfers the call' },
   { name: 'Twilio', logo: '/logos/twilio.svg', text: 'Phone numbers, both call legs, live call audio and the browser Voice SDK' },
-  { name: 'Sarvam AI', logo: '/logos/sarvam.svg', text: 'Saaras hears, Mayura translates, Bulbul speaks' },
+  { name: 'Sarvam AI', logo: '/logos/sarvam.svg', text: 'Saaras hears, Sarvam Translate translates, Bulbul speaks' },
   { name: 'Python', logo: '/logos/python.svg', text: `The whole server: ${PROJECT.codeLines.toLocaleString('en-IN')} lines of code` },
   { name: 'FastAPI', logo: '/logos/fastapi.svg', text: 'Webhooks, and the websockets that carry call audio' },
   { name: 'NumPy', logo: '/logos/numpy.svg', text: 'Audio maths: loudness, echo guard, resampling' },
@@ -67,7 +66,7 @@ const STACK = [
   { name: 'GitHub Actions', logo: '/logos/githubactions.svg', text: 'Tests and lint on every push' },
   { name: 'uv', logo: '/logos/uv.svg', text: 'Python packages and scripts' },
   { name: 'Ruff', logo: '/logos/ruff.svg', text: 'Lint and formatting' },
-  { name: 'ngrok', logo: '/logos/ngrok.svg', text: 'A public address for the laptop server during tests' },
+  { name: 'ngrok', logo: '/logos/ngrok.svg', text: 'A public address for the laptop server during early tests; the live server now runs on Render' },
 ];
 
 function SectionHead({ id, title, text }: { id?: string; title: string; text?: string }) {
@@ -130,6 +129,45 @@ export default function HomePage() {
           <CallReplay />
         </section>
 
+        {/* The honest breakdown first: most of the wait is people. */}
+        <section>
+          <SectionHead
+            id="wait"
+            title="Where the wait goes"
+            text={`On a two-person call (call 14) the caller waited ${ROUND_TRIP.totalLow} to ${ROUND_TRIP.totalHigh} s for each answer. About ${ROUND_TRIP.machine} s of that was Crossline and the phone network, both directions. The other ${ROUND_TRIP.peopleLow} to ${ROUND_TRIP.peopleHigh} s was two people listening, thinking and speaking, which no translator can remove.`}
+          />
+          <div className="mt-6 flex h-9 w-full overflow-hidden rounded-lg text-xs font-medium text-white" role="img" aria-label={`About ${ROUND_TRIP.machine} seconds machine and network, ${ROUND_TRIP.peopleLow} to ${ROUND_TRIP.peopleHigh} seconds people`}>
+            <span className="flex items-center bg-brand px-3" style={{ width: `${(ROUND_TRIP.machine / 10.5) * 100}%` }}>Crossline ~{ROUND_TRIP.machine} s</span>
+            <span className="flex flex-1 items-center bg-neutral-400 px-3">People {ROUND_TRIP.peopleLow} to {ROUND_TRIP.peopleHigh} s</span>
+          </div>
+          <div className="mt-8 overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-neutral-300 text-left text-xs text-neutral-500">
+                  <th className="py-2 pr-4 font-medium">Path</th>
+                  <th className="py-2 pr-4 text-right font-medium">p50</th>
+                  <th className="py-2 pr-4 text-right font-medium">p90</th>
+                  <th className="py-2 font-medium">How it was measured</th>
+                </tr>
+              </thead>
+              <tbody>
+                {LATENCY.map((l) => (
+                  <tr key={l.what} className="border-b border-neutral-100 align-top">
+                    <td className="py-2.5 pr-4 font-medium">{l.what}</td>
+                    <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums">{l.p50}</td>
+                    <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums">{l.p90}</td>
+                    <td className="py-2.5 text-neutral-600">{l.basis}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-4 max-w-2xl text-xs text-neutral-600">
+            Runs so far have only a handful of turns, so the p90 column shows the slowest turn rather than a true 90th percentile.
+            Cached and uncached replies are kept apart on purpose.
+          </p>
+        </section>
+
         {/* The numbers, one column per direction of the call. */}
         <section>
           <SectionHead title="Two directions, measured on calls" text="Times run from the speaker going quiet to the other person hearing the first translated word." />
@@ -153,8 +191,9 @@ export default function HomePage() {
             ))}
           </div>
           <p className="mt-6 max-w-2xl text-xs text-neutral-600">
-            Latest times are from robot call 2: two simulated phones with the real Sarvam models. Real phone calls add
-            about 0.1 to 0.3 s of network time. A Bolna transfer reached Crossline {PROJECT.handoffSeconds} s after
+            Caller-to-agent is from real phone calls. Agent-to-caller is from a robot call (two simulated phones, real Sarvam
+            models) and adds about 0.45 s of network on a real call; it has not yet been measured on a recorded two-person
+            call. A Bolna transfer reached Crossline {PROJECT.handoffSeconds} s after
             Bolna sent its summary (call 6).
           </p>
         </section>
