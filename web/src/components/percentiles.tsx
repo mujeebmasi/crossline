@@ -7,7 +7,7 @@ const sorted = [...CALL10_REPLIES].sort((a, b) => a.ms - b.ms);
 const p50 = (sorted[2].ms + sorted[3].ms) / 2;
 const p90 = sorted[sorted.length - 1].ms;
 
-const MAX = 4500;
+const MAX = 5200;
 const LEFT = 250;
 const RIGHT = 960;
 const ROW = 34;
@@ -26,7 +26,7 @@ export function PercentileChart() {
         aria-label={`Six sentences from call 10, sorted from ${s(sorted[0].ms)} to ${s(p90)}. The p50 line sits at ${s(p50)}, the middle. The p90 line sits at ${s(p90)}, the slow end, where one translation stalled.`}
       >
         {/* Seconds along the bottom. */}
-        {[0, 1000, 2000, 3000, 4000].map((t) => (
+        {[0, 1000, 2000, 3000, 4000, 5000].map((t) => (
           <g key={t}>
             <line x1={px(t)} x2={px(t)} y1={TOP - 8} y2={bottom} stroke="#f0f0f0" />
             <text x={px(t)} y={bottom + 18} textAnchor="middle" fontSize={11} fill="#737373">
@@ -45,7 +45,7 @@ export function PercentileChart() {
                 {r.said}
               </text>
               <line x1={LEFT} x2={px(r.ms)} y1={y} y2={y} stroke={stall ? '#dc2626' : 'var(--color-en)'} strokeWidth={8} strokeLinecap="round" />
-              <text x={px(r.ms) + 10} y={y + 4} fontSize={11} fill={stall ? '#dc2626' : '#404040'} className="tabular-nums">
+              <text x={px(r.ms) + 10} y={y + 4} fontSize={11} fill={stall ? '#dc2626' : '#404040'} stroke="#fff" strokeWidth={4} paintOrder="stroke" className="tabular-nums">
                 {s(r.ms)}
                 {stall ? '  (a translation stalled)' : ''}
               </text>
