@@ -1,6 +1,7 @@
 import { Code2, Headphones, Languages, PhoneForwarded } from 'lucide-react';
 import { CallReplay } from '@/components/call-replay';
 import { HandoffSequence } from '@/components/handoff-sequence';
+import { GAP_READINGS, P50, P90, PercentileChart } from '@/components/percentiles';
 import { LANGUAGES, MILESTONES, LATENCY, NUMBERS, PROJECT, REPO_URL, ROUND_TRIP } from '@/lib/results';
 
 // The home page: what Crossline does, how fast, and how it is built, down to
@@ -131,6 +132,64 @@ export default function HomePage() {
           <p className="mt-4 max-w-2xl text-xs text-neutral-600">
             Runs so far have only a handful of turns, so the p90 column shows the slowest turn rather than a true 90th percentile.
             Cached and uncached replies are kept apart on purpose.
+          </p>
+        </section>
+
+        {/* For readers who don't know the terms. */}
+        <section className="flex flex-col gap-6">
+          <SectionHead
+            id="p50-p90"
+            title="What p50 and p90 mean"
+            text="Two numbers that describe a whole call better than one. Take every sentence's wait and sort them from fastest to slowest. p50 is the one in the middle: half the sentences were faster, half slower. It is the usual wait. p90 is the point that 90% of sentences beat: only the slowest 1 in 10 took longer. It is the bad wait."
+          />
+          <div className="rounded-2xl border border-neutral-200 p-4 sm:p-6">
+            <p className="mb-2 text-sm font-semibold">
+              Call 10: the agent&rsquo;s six sentences, and how long the caller waited for the Telugu to start
+            </p>
+            <PercentileChart />
+          </div>
+          <div className="grid gap-6 md:grid-cols-3">
+            <div className="border-t-2 border-black pt-4">
+              <p className="font-display text-2xl font-semibold">p50 = {(P50 / 1000).toFixed(2)} s</p>
+              <p className="mt-1 text-sm text-neutral-600">&ldquo;Usually the caller waited about 1.75 s.&rdquo; Three sentences were faster, three slower.</p>
+            </div>
+            <div className="border-t-2 border-red-600 pt-4">
+              <p className="font-display text-2xl font-semibold text-red-600">p90 &asymp; {(P90 / 1000).toFixed(2)} s</p>
+              <p className="mt-1 text-sm text-neutral-600">
+                &ldquo;On a bad sentence the caller waited about 4 s.&rdquo; With only six sentences, this is simply the slowest one.
+              </p>
+            </div>
+            <div className="border-t-2 border-neutral-300 pt-4">
+              <p className="font-display text-2xl font-semibold text-neutral-500">average = 2.08 s</p>
+              <p className="mt-1 text-sm text-neutral-600">
+                Matches none of the six. It makes normal sentences look slow and hides the 4 s stall. That is why it isn&rsquo;t used.
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-neutral-300 text-left text-xs text-neutral-500">
+                  <th className="py-2 pr-4 font-medium">p50</th>
+                  <th className="py-2 pr-4 font-medium">p90</th>
+                  <th className="py-2 font-medium">What it tells you</th>
+                </tr>
+              </thead>
+              <tbody>
+                {GAP_READINGS.map((g) => (
+                  <tr key={g.meaning} className="border-b border-neutral-100">
+                    <td className="py-2.5 pr-4">{g.p50}</td>
+                    <td className="py-2.5 pr-4">{g.p90}</td>
+                    <td className="py-2.5 text-neutral-700">{g.meaning}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="max-w-2xl text-sm text-neutral-600">
+            Call 10 was the middle row: usually 1.75 s, once 3.94 s. The gap pointed at a translation request that sometimes hung
+            for 3 s, so Crossline now re-sends a translation that takes longer than 1 s. p50 shows the design is fast enough; p90
+            shows where it breaks.
           </p>
         </section>
 

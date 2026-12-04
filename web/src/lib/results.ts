@@ -85,4 +85,15 @@ export const LATENCY: Latency[] = [
   { what: 'Agent to caller, before 3 Dec', p50: '1.75 s', p90: '3.94 s (slowest)', basis: 'Call 10, 6 turns, from the agent going quiet; one translate stall' },
 ];
 
+// Call 10 (3 Dec): the agent's six English sentences and how long the caller
+// waited for the Telugu to start (server log, speech end to first audio).
+export const CALL10_REPLIES = [
+  { said: '"Hello, this is Mujib from QuickKart…"', ms: 1755 },
+  { said: '"How can I help you?"', ms: 1641 },
+  { said: '"Sorry about that. Your order number?"', ms: 1754 },
+  { said: '"Thank you. I can see order 567…"', ms: 1766 },
+  { said: '"Your order will arrive today by six…"', ms: 3937 },
+  { said: "\"Of course, if it's late, we will refund you.\"", ms: 1607 },
+];
+
 export const REPO_URL = 'https://github.com/mujeebmasi/crossline';
