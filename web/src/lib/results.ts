@@ -46,7 +46,7 @@ export const CALLS: Call[] = [
   { call: 'Robot 2', date: '2 Dec', change: 'Early start after 0.2 s of quiet', teEn: 752, enTe: 1558, outcome: '0.2 to 0.3 s faster on every turn; 567 heard right' },
   { call: 'Robot 3', date: '3 Dec', change: 'A Hindi caller; the summary is in English', teEn: 815, enTe: 1531, outcome: 'Started in Telugu, switched to Hindi after the first sentence; every reply in Hindi' },
   { call: 'Robot 4', date: '3 Dec', change: "A Tamil caller; Bolna's summary in Tamil", teEn: 823, enTe: 1493, outcome: 'Started in Tamil from the summary; every reply in Tamil' },
-  { call: 'Call 9', date: '3 Dec', change: 'First call on the cloud server (Render, Singapore); one phone', teEn: 985, enTe: null, outcome: 'Fastest real phone call so far; 546 heard as 546' },
+  { call: 'Call 9', date: '3 Dec', change: 'First call on the cloud server (Render, Singapore); one phone', teEn: 985, enTe: null, outcome: 'Faster than any real call before it; 546 heard as 546' },
   { call: 'Call 10', date: '3 Dec', change: 'Two people: Mustafa on a phone, Mujeeb in the browser', teEn: 884, enTe: 1754, outcome: 'Both ways work; one Mayura stall (3.9 s); QuickKart misheard; the caller waited 10 to 12 s per answer' },
   { call: 'Call 12', date: '3 Dec', change: 'One phone, recorded: real silence measured at Twilio', teEn: 965, enTe: null, outcome: '1.36 s median of real silence, network included; a 0.1 s blip cut one translation off (fixed)' },
   { call: 'Call 13', date: '3 Dec', change: 'Barge-in fix', teEn: 955, enTe: null, outcome: 'Every reply played to the end; 0 interruptions' },

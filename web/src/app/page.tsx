@@ -170,7 +170,7 @@ export default function HomePage() {
 
         {/* The numbers, one column per direction of the call. */}
         <section>
-          <SectionHead title="Two directions, measured on calls" text="Times run from the speaker going quiet to the other person hearing the first translated word." />
+          <SectionHead title="Two directions, measured on calls" text="Caller to agent runs from the caller going quiet to the agent hearing English. Agent to caller now runs from the agent's first word, because replies are translated clause by clause while the agent is still talking." />
           <div className="mt-8 grid gap-10 md:grid-cols-2">
             {DIRECTIONS.map((d) => (
               <div key={d.title} className={`border-t-2 pt-5 ${d.tone}`}>
