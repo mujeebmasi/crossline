@@ -224,6 +224,8 @@ class PhoneLeg:
                 await self._on_turn(event)
             elif isinstance(event, NoiseIgnored):
                 self.noise_ignored += 1
+                if self._on_turn:
+                    await self._on_turn(event)  # a translation held for it can go now
 
     async def play(self, pcm16: bytes, sample_rate: int) -> str:
         """Send speech to the caller in 20 ms pieces, followed by a mark. Returns the mark name."""

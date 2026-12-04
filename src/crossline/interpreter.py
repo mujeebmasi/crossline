@@ -18,13 +18,19 @@ import logging
 import math
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from crossline.clauses import clause_end
 from crossline.pipeline.chained import ChainedPipeline, Timings, TurnResult
 from crossline.providers.base import ProviderError, Transcript
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import SpeechStarted, TurnDone, TurnEnded, TurnMayEnd
+from crossline.turn.detector import (
+    NoiseIgnored,
+    SpeechStarted,
+    TurnDone,
+    TurnEnded,
+    TurnMayEnd,
+)
 
 log = logging.getLogger("crossline.interpreter")
 
@@ -48,6 +54,16 @@ class TurnRecord:
     def speech_end_to_audio_ms(self) -> float:
         """Speaker stopped -> first translated audio sent: the number to make small."""
         return round(self.endpoint_ms + self.turn_to_first_audio_ms, 1)
+
+
+@dataclass
+class Piece:
+    """A finished turn whose translation hasn't started playing yet: if the speaker
+    carries on, it's joined to what they say next (call 16)."""
+
+    turn: TurnEnded
+    at: float  # perf_counter when it ended
+    superseded: bool = False  # joined to the next piece: not said on its own
 
 
 @dataclass
@@ -155,7 +171,15 @@ class Interpreter:
         # Text of a piece from a speech-to-text stream (None: it didn't hear it, so
         # the piece is transcribed as usual). Pairs with `on_clause`.
         streamed: Callable[[TurnEnded], Awaitable[str | None]] | None = None,
+        # A speaker who starts again within this many ms of a turn ending, before its
+        # translation plays, was pausing mid-sentence: the two pieces are translated
+        # as one (call 16: "Ah, four days." + "If the order comes first, I will not
+        # refund."). None: every turn is its own sentence.
+        rejoin_ms: float | None = None,
     ) -> None:
+        self.rejoin_ms = rejoin_ms
+        self._unplayed: Piece | None = None  # the last turn, until its voice goes out
+        self._resuming = False  # the speaker started again after it: maybe the same sentence
         self.streamed = streamed
         # Talked over by the listener: pending pieces of the reply are dropped, not
         # said late (senior review); counted per call beside the latency.
@@ -192,9 +216,15 @@ class Interpreter:
             return
         if isinstance(turn, SpeechStarted):
             self.warm_now()  # by the time they finish, a connection is ready
+            self._resuming = self._can_rejoin()
+            return
+        if isinstance(turn, NoiseIgnored):
+            self._resuming = False  # a cough, not the sentence going on
             return
         if isinstance(turn, TurnMayEnd):
             if not held:
+                if self._resuming and self._can_rejoin():
+                    turn = replace(turn, pcm16=self._unplayed.turn.pcm16 + turn.pcm16)
                 self._start_early(turn)
             return
         if isinstance(turn, TurnDone):
@@ -203,6 +233,21 @@ class Interpreter:
             # The reply is over: speak whatever half clause is still held.
             turn = TurnEnded(b"", 16000, 0.0, turn.at_ms, reason="done")
         at = time.perf_counter() if detected_at is None else detected_at
+        piece = None
+        if self.rejoin_ms and not held and not self.clause_guard and turn.pcm16:
+            if self._resuming and self._can_rejoin():
+                before = self._unplayed
+                before.superseded = True
+                turn = replace(
+                    turn,
+                    pcm16=before.turn.pcm16 + turn.pcm16,
+                    speech_ms=before.turn.speech_ms + turn.speech_ms,
+                    started_at_ms=before.turn.started_at_ms,
+                    reason="joined",
+                )
+                log.info("%s: the speaker carried on: joined with the piece before", self.name)
+            piece = self._unplayed = Piece(turn, at)
+        self._resuming = False
         early = self._take_early(turn.pcm16)
         if early is None and self.clause_guard and turn.pcm16 and not held:
             # Hear this piece now, not after the last piece's voice has gone out.
@@ -213,7 +258,26 @@ class Interpreter:
             task = asyncio.create_task(work)
             task.add_done_callback(lambda t: t.cancelled() or t.exception())
             early = Early(turn.pcm16, task, at, hint=False)
-        await self._queue.put((turn, at, held, early, self._epoch))
+        await self._queue.put((turn, at, held, early, self._epoch, piece))
+
+    def _can_rejoin(self) -> bool:
+        """The last turn hasn't started playing and ended only just now."""
+        last = self._unplayed
+        if not self.rejoin_ms or last is None or last.superseded:
+            return False
+        return (time.perf_counter() - last.at) * 1000 <= self.rejoin_ms
+
+    async def _carried_on(self, piece: "Piece | None", max_s: float = 10.0) -> bool:
+        """Before this piece plays: while the speaker may be carrying on the same
+        sentence, wait to find out. True if it was joined to their next piece."""
+        if piece is None:
+            return False
+        start = time.perf_counter()
+        while self._resuming and not piece.superseded and time.perf_counter() - start < max_s:
+            await asyncio.sleep(0.02)
+        if not piece.superseded and self._unplayed is piece:
+            self._unplayed = None  # it plays now: what they say next is a new sentence
+        return piece.superseded
 
     async def on_clause(self, text: str) -> None:
         """A finished sentence, heard (streamed) before the speaker finished: translate
@@ -224,7 +288,8 @@ class Interpreter:
         heard = asyncio.get_running_loop().create_future()
         heard.set_result((Transcript(text=text, language=self.pipeline.stt_language), 0.0))
         clause = TurnEnded(b"", 16000, 0.0, 0.0, reason="clause")
-        await self._queue.put((clause, at, False, Early(b"", heard, at, hint=False), self._epoch))
+        early = Early(b"", heard, at, hint=False)
+        await self._queue.put((clause, at, False, early, self._epoch, None))
 
     async def _streamed_or_rest(self, turn: TurnEnded):
         start = time.perf_counter()
@@ -292,12 +357,16 @@ class Interpreter:
 
     async def _run(self) -> None:
         while True:
-            turn, detected_at, held, early, epoch = await self._queue.get()
+            turn, detected_at, held, early, epoch, piece = await self._queue.get()
             self._taken += 1
             self._busy = True
             try:
-                if epoch == self._epoch:  # not dropped by an interruption meanwhile
-                    await self._translate(turn, detected_at, held, self._taken == 1, early, epoch)
+                if piece is not None and piece.superseded:
+                    pass  # joined to the next piece: translated with it
+                elif epoch == self._epoch:  # not dropped by an interruption meanwhile
+                    await self._translate(
+                        turn, detected_at, held, self._taken == 1, early, epoch, piece
+                    )
             except ProviderError as exc:
                 log.warning("%s: translation failed: %s", self.name, exc)
                 self.errors.append(str(exc))
@@ -344,6 +413,7 @@ class Interpreter:
         first: bool,
         early: "Early | None",
         epoch: int = 0,
+        piece: "Piece | None" = None,
     ) -> None:
         queue_ms = _ms_since(detected_at)
         head_start_ms = round((detected_at - early.started) * 1000, 1) if early else 0.0
@@ -371,6 +441,8 @@ class Interpreter:
                 )
             if epoch != self._epoch:
                 return  # they talked over it while it waited
+            if await self._carried_on(piece):
+                return  # the speaker carried on: said with their next piece
         if self.stream_voice:
             if not result.translated_text:
                 return  # no words were heard
@@ -421,7 +493,8 @@ class Interpreter:
             (f" | early start {record.head_start_ms:.0f} ms ahead" if record.early_start else "")
             + (" | heard while queued" if early is not None and not early.hint else "")
             + (" | cached phrase" if cached else "")
-            + (" | said before the speaker finished" if turn.reason == "clause" else ""),
+            + (" | said before the speaker finished" if turn.reason == "clause" else "")
+            + (" | joined with the piece before" if turn.reason == "joined" else ""),
             (f" | voice streamed, whole {voice_ms:.0f} ms" if self.stream_voice else "")
             + (" | first turn" if record.first_turn else "")
             + (" | said on hold" if held else ""),

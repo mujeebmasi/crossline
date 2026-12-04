@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     # that reply is dropped (ms). Shorter speech ("haan", "okay", a cough) lets it
     # play on (call 16: short words cut replies off). 300 = the old behaviour.
     interrupt_ms: int = 1000
+    # A caller who starts again within this many ms of a sentence ending, before its
+    # translation plays, was pausing mid-sentence: both pieces are translated as one
+    # (call 16: halves translated apart lost their meaning). 0 = off.
+    caller_rejoin_ms: int = 1000
     # Reuse the translation and voice of phrases agents repeat ("How can I help
     # you?"), shared by all calls on this server; common ones are made ahead when a
     # call connects (about Rs 1 per language each time the server starts).

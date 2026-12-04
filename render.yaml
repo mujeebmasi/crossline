@@ -66,6 +66,9 @@ services:
       # Talking over a translation stops it only after 1 s of speech, not a short "okay".
       - key: CROSSLINE_INTERRUPT_MS
         value: "1000"
+      # A caller who carries on within 1 s, before the last piece played: one sentence.
+      - key: CROSSLINE_CALLER_REJOIN_MS
+        value: "1000"
       # The agent's speech streams to Saaras realtime: finished sentences are
       # translated before they stop talking; falls back to REST on any failure.
       - key: CROSSLINE_AGENT_STREAMING_STT

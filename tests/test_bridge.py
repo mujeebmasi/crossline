@@ -464,3 +464,14 @@ async def test_the_caller_talking_over_a_reply_reaches_the_reply_s_interpreter()
     assert caller.on_interrupt == bridge._to_caller.interrupted
     assert agent.on_interrupt is None  # the agent is trained not to talk over the caller
     await bridge.leg_ended("caller")
+
+
+async def test_only_the_caller_s_pieces_are_joined_when_they_carry_on():
+    bridge, _, _ = make_bridge(caller_rejoin_ms=1000)
+    caller, _ = await new_leg("C")
+    agent, _ = await new_leg("A")
+    await bridge.attach("caller", caller)
+    await bridge.attach("agent", agent)
+    assert bridge._to_agent.rejoin_ms == 1000
+    assert bridge._to_caller.rejoin_ms is None  # the agent's leg has its clause rules
+    await bridge.leg_ended("caller")

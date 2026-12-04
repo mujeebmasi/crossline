@@ -441,3 +441,19 @@ async def test_a_short_okay_over_a_reply_does_not_cut_it_off():
     assert wire.events("clear") == [] and told == [] and leg.playing
     await feed(leg, speech(1400))  # really talking over it
     assert len(wire.events("clear")) == 1 and told == [True] and leg.barge_ins == 1
+
+
+async def test_a_sound_too_short_to_be_speech_is_passed_on_as_noise():
+    # The interpreter holds a translation while the speaker may be carrying on;
+    # it needs to hear when that sound turned out to be a cough.
+    from crossline.turn.detector import NoiseIgnored
+
+    events = []
+
+    async def on_turn(event):
+        events.append(event)
+
+    leg = PhoneLeg(Wire().send, on_turn=on_turn)
+    await leg.handle(start_message())
+    await feed(leg, silence(400) + speech(100) + silence(700))
+    assert any(isinstance(e, NoiseIgnored) for e in events) and leg.noise_ignored == 1

@@ -247,6 +247,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
             caller_unreachable_message=settings.caller_unreachable_message,
             stream_voice=settings.stream_tts,
             clause_guard=settings.agent_phrase_pause_ms > 0,
+            caller_rejoin_ms=settings.caller_rejoin_ms or None,
             prepare=prepare_replies if phrases else None,
         )
         app.state.bridges[bridge_id] = bridge
@@ -405,6 +406,7 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
                     output=leg,
                     name="demo",
                     stream_voice=settings.stream_tts,
+                    rejoin_ms=settings.caller_rejoin_ms or None,
                 )
                 leg.set_turn_handler(state["interpreter"].on_turn)
                 state["interpreter"].warm_now()

@@ -7,10 +7,10 @@ import logging
 
 from crossline.interpreter import Interpreter, TurnRecord, summarize
 from crossline.pipeline.chained import ChainedPipeline, Timings
-from crossline.providers.base import ProviderError
+from crossline.providers.base import ProviderError, Transcript
 from crossline.providers.fake import FakeSpeechToText, FakeTextToSpeech, FakeTranslator
 from crossline.telephony.leg import PhoneLeg
-from crossline.turn.detector import TurnEnded, TurnMayEnd
+from crossline.turn.detector import NoiseIgnored, SpeechStarted, TurnEnded, TurnMayEnd
 
 
 async def new_output_leg() -> PhoneLeg:
@@ -408,4 +408,126 @@ async def test_a_phrase_heard_again_is_recorded_as_cached(caplog):
     await interpreter.drain()
     assert [r.cached for r in interpreter.records] == [False, True]
     assert sum("cached phrase" in r.message for r in caplog.records) == 1
+    await interpreter.close()
+
+
+# Call 16: the caller paused mid-sentence, Crossline ended the turn after 0.5 s,
+# and "Ah, four days." / "If the order comes first, I will not refund." were each
+# translated without the other half. A piece the caller carries on from before
+# its translation plays is joined to what comes next and translated as one.
+FIRST, SECOND = b"\x01\x00" * 1600, b"\x02\x00" * 1600
+
+
+class HeardBy(FakeSpeechToText):
+    """Writes down which audio it was given; the text names the pieces."""
+
+    def __init__(self, delay_s: float = 0.0) -> None:
+        super().__init__(delay_s=delay_s)
+        self.heard: list[bytes] = []
+
+    async def transcribe(self, pcm16, sample_rate, language):
+        self.heard.append(pcm16)
+        await asyncio.sleep(self.delay_s)
+        names = {FIRST: "first", SECOND: "second", FIRST + SECOND: "first and second"}
+        return Transcript(text=names.get(pcm16, "other"), language=language)
+
+
+def piece(pcm16: bytes) -> TurnEnded:
+    return TurnEnded(pcm16, 16000, 900, 1500, "pause", endpoint_ms=500)
+
+
+async def test_a_sentence_the_caller_carries_on_is_translated_as_one():
+    stt = HeardBy(delay_s=0.2)
+    interpreter = Interpreter(
+        ChainedPipeline(stt, FakeTranslator(), FakeTextToSpeech(), "te", "en"),
+        output=await new_output_leg(),
+        rejoin_ms=1000,
+    )
+    await interpreter.on_turn(piece(FIRST))
+    await asyncio.sleep(0.05)
+    await interpreter.on_turn(SpeechStarted(at_ms=2000))  # they carry on
+    await asyncio.sleep(0.05)
+    await interpreter.on_turn(piece(SECOND))
+    await asyncio.wait_for(interpreter.drain(), 2)
+    [rec] = interpreter.records
+    assert rec.source_text == "first and second"
+    assert stt.heard[-1] == FIRST + SECOND
+    await interpreter.close()
+
+
+async def test_a_noise_after_the_pause_lets_the_first_piece_play():
+    interpreter = Interpreter(
+        ChainedPipeline(HeardBy(delay_s=0.1), FakeTranslator(), FakeTextToSpeech(), "te", "en"),
+        output=await new_output_leg(),
+        rejoin_ms=1000,
+    )
+    await interpreter.on_turn(piece(FIRST))
+    await interpreter.on_turn(SpeechStarted(at_ms=2000))
+    await asyncio.sleep(0.2)
+    assert interpreter.records == []  # held while it might be the same sentence
+    await interpreter.on_turn(NoiseIgnored(duration_ms=100, at_ms=2000))  # a cough
+    await asyncio.wait_for(interpreter.drain(), 2)
+    [rec] = interpreter.records
+    assert rec.source_text == "first"
+    await interpreter.close()
+
+
+async def test_speech_after_the_translation_played_is_a_new_sentence():
+    interpreter = Interpreter(
+        ChainedPipeline(HeardBy(), FakeTranslator(), FakeTextToSpeech(), "te", "en"),
+        output=await new_output_leg(),
+        rejoin_ms=1000,
+    )
+    await interpreter.on_turn(piece(FIRST))
+    await interpreter.drain()
+    await interpreter.on_turn(SpeechStarted(at_ms=2000))
+    await interpreter.on_turn(piece(SECOND))
+    await interpreter.drain()
+    assert [r.source_text for r in interpreter.records] == ["first", "second"]
+    await interpreter.close()
+
+
+async def test_speech_long_after_the_pause_is_a_new_sentence():
+    interpreter = Interpreter(
+        ChainedPipeline(HeardBy(delay_s=0.3), FakeTranslator(), FakeTextToSpeech(), "te", "en"),
+        output=await new_output_leg(),
+        rejoin_ms=50,
+    )
+    await interpreter.on_turn(piece(FIRST))
+    await asyncio.sleep(0.1)  # past the 50 ms window
+    await interpreter.on_turn(SpeechStarted(at_ms=2000))
+    await interpreter.on_turn(piece(SECOND))
+    await asyncio.wait_for(interpreter.drain(), 2)
+    assert [r.source_text for r in interpreter.records] == ["first", "second"]
+    await interpreter.close()
+
+
+async def test_without_rejoining_each_piece_is_its_own_sentence():
+    interpreter = Interpreter(
+        ChainedPipeline(HeardBy(delay_s=0.2), FakeTranslator(), FakeTextToSpeech(), "te", "en"),
+        output=await new_output_leg(),
+    )
+    await interpreter.on_turn(piece(FIRST))
+    await interpreter.on_turn(SpeechStarted(at_ms=2000))
+    await interpreter.on_turn(piece(SECOND))
+    await asyncio.wait_for(interpreter.drain(), 2)
+    assert [r.source_text for r in interpreter.records] == ["first", "second"]
+    await interpreter.close()
+
+
+async def test_an_early_start_on_the_carried_on_sentence_uses_both_pieces():
+    stt = HeardBy(delay_s=0.2)
+    interpreter = Interpreter(
+        ChainedPipeline(stt, FakeTranslator(), FakeTextToSpeech(), "te", "en"),
+        output=await new_output_leg(),
+        rejoin_ms=1000,
+    )
+    await interpreter.on_turn(piece(FIRST))
+    await interpreter.on_turn(SpeechStarted(at_ms=2000))
+    await interpreter.on_turn(TurnMayEnd(SECOND, 16000, at_ms=2600))
+    await asyncio.sleep(0.05)
+    await interpreter.on_turn(piece(SECOND))
+    await asyncio.wait_for(interpreter.drain(), 2)
+    [rec] = interpreter.records
+    assert rec.source_text == "first and second" and rec.early_start
     await interpreter.close()

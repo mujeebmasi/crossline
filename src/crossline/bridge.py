@@ -55,8 +55,12 @@ class Bridge:
         clause_guard: bool = False,  # the agent's leg is cut into clauses: translate whole ones
         # Makes common replies ahead in the caller's language (the phrase cache).
         prepare: Callable[[ChainedPipeline], Awaitable[None]] | None = None,
+        # The caller carrying on within this many ms, before the last piece played:
+        # the two pieces are one sentence (see Interpreter). None: off.
+        caller_rejoin_ms: float | None = None,
     ) -> None:
         self.id = bridge_id
+        self.caller_rejoin_ms = caller_rejoin_ms
         self.clause_guard = clause_guard
         self.prepare = prepare
         self._preparing: set[asyncio.Task] = set()
@@ -135,6 +139,7 @@ class Bridge:
             name=f"bridge {self.id} caller_to_agent",
             stream_voice=self.stream_voice,
             on_understood=self._caller_understood,
+            rejoin_ms=self.caller_rejoin_ms,
         )
         self._to_caller = Interpreter(
             self.agent_to_caller,
