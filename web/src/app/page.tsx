@@ -2,7 +2,7 @@ import { Code2, Headphones, Languages, PhoneForwarded } from 'lucide-react';
 import { AudioPath } from '@/components/audio-path';
 import { CallReplay } from '@/components/call-replay';
 import { HandoffSequence } from '@/components/handoff-sequence';
-import { CALLS, LANGUAGES, LATENCY, NUMBERS, PROJECT, REPO_URL, ROUND_TRIP } from '@/lib/results';
+import { LANGUAGES, MILESTONES, LATENCY, NUMBERS, PROJECT, REPO_URL, ROUND_TRIP } from '@/lib/results';
 
 // The home page: what Crossline does, how fast, and how it is built, down to
 // the modules and messages. Every number comes from src/lib/results.ts.
@@ -264,33 +264,16 @@ export default function HomePage() {
         </section>
 
         <section className="flex flex-col gap-6">
-          <SectionHead title="Every test call" text="What changed before each call, and what it showed. Times are medians in ms." />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-neutral-300 text-left text-xs text-neutral-500">
-                  <th className="py-2 pr-4 font-medium">Call</th>
-                  <th className="py-2 pr-4 font-medium">Date</th>
-                  <th className="py-2 pr-4 font-medium">What changed</th>
-                  <th className="py-2 pr-4 text-right font-medium">Caller to agent</th>
-                  <th className="py-2 pr-4 text-right font-medium">Agent to caller</th>
-                  <th className="py-2 font-medium">What happened</th>
-                </tr>
-              </thead>
-              <tbody>
-                {CALLS.map((c) => (
-                  <tr key={c.call} className="border-b border-neutral-100 align-top">
-                    <td className="py-2.5 pr-4 font-medium whitespace-nowrap">{c.call}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap text-neutral-600">{c.date}</td>
-                    <td className="py-2.5 pr-4 text-neutral-700">{c.change}</td>
-                    <td className="py-2.5 pr-4 text-right tabular-nums">{c.teEn?.toLocaleString('en-IN') ?? '–'}</td>
-                    <td className="py-2.5 pr-4 text-right tabular-nums">{c.enTe?.toLocaleString('en-IN') ?? '–'}</td>
-                    <td className="py-2.5 text-neutral-600">{c.outcome}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SectionHead title="Key test calls" text="Over a dozen real phone calls and several robot calls so far. These are the ones that changed something." />
+          <ol className="divide-y divide-neutral-200 border-y border-neutral-200">
+            {MILESTONES.map((m) => (
+              <li key={m.call} className="grid grid-cols-[5rem_4rem_1fr] gap-4 py-3 text-sm">
+                <span className="font-medium">{m.call}</span>
+                <span className="text-neutral-500">{m.date}</span>
+                <span className="text-neutral-700">{m.text}</span>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <section className="flex flex-col items-start gap-4 border-t border-neutral-200 pt-12">
