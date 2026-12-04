@@ -421,3 +421,23 @@ async def test_half_duplex_closes_the_mic_while_the_translation_plays():
     await leg.handle(json.dumps({"event": "mark", "mark": {"name": name}}))
     await feed(leg, silence(700) + speech(600) + silence(700))  # released at once
     assert len(turns) == 1
+
+
+async def test_a_short_okay_over_a_reply_does_not_cut_it_off():
+    # Call 16: "haan"/"okay" over the translation stopped it and dropped the rest.
+    from crossline.turn.detector import TurnDetector
+
+    wire, told = Wire(), []
+
+    async def on_interrupt():
+        told.append(True)
+
+    leg = PhoneLeg(wire.send, detector=TurnDetector(sample_rate=16000, interrupt_ms=1000))
+    leg.on_interrupt = on_interrupt
+    await leg.handle(start_message())
+    await feed(leg, silence(400))
+    await leg.play(b"\x00\x10" * 48000, 16000)  # a 3 s reply
+    await feed(leg, speech(600) + silence(300))  # "haan, okay"
+    assert wire.events("clear") == [] and told == [] and leg.playing
+    await feed(leg, speech(1400))  # really talking over it
+    assert len(wire.events("clear")) == 1 and told == [True] and leg.barge_ins == 1

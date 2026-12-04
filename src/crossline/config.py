@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     # noise, not a sentence (call 14: a laptop mic's room noise became "Quick." and
     # "Yes."). 0 = off.
     agent_quiet_turn_db: int = 0
+    # How long someone must talk over a translation before it stops and the rest of
+    # that reply is dropped (ms). Shorter speech ("haan", "okay", a cough) lets it
+    # play on (call 16: short words cut replies off). 300 = the old behaviour.
+    interrupt_ms: int = 1000
     # Reuse the translation and voice of phrases agents repeat ("How can I help
     # you?"), shared by all calls on this server; common ones are made ahead when a
     # call connects (about Rs 1 per language each time the server starts).
@@ -68,7 +72,7 @@ class Settings(BaseSettings):
     # ends (REST: ~220 ms). Falls back to REST if the stream fails.
     agent_streaming_stt: bool = False
     # The caller's mic is closed while a translation plays to them (no interrupting),
-    # instead of their speech stopping it after 0.3 s. Either way, a reply they talk
+    # instead of their speech stopping it (interrupt_ms). Either way, a reply they talk
     # over has its pending pieces dropped. For calls with many overlaps.
     caller_half_duplex: bool = False
     # Ask Twilio to record the calls Crossline places, one channel per direction

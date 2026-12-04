@@ -3,7 +3,10 @@
 Feed 16-bit mono PCM in chunks of any size; get events back:
 - SpeechStarted: a sound began (it may turn out to be a click or a breath).
 - SpeechConfirmed: that sound has had `confirm_ms` of loud audio, so it's someone
-  talking: the moment to stop our own audio (barge-in). A bump never gets here.
+  talking (they're mid-sentence: a translation waits for them). A bump never gets here.
+- SpeechInterrupts: that sound has had `interrupt_ms` of loud audio: the moment to
+  stop our own audio (barge-in). By default the same moment as SpeechConfirmed; set
+  longer so a short "haan" or "okay" over a reply doesn't cut it off (call 16).
 - TurnEnded: the caller finished; carries the turn's audio, ready for speech-to-text.
 - NoiseIgnored: a sound too short to be speech (a click, a breath, a bump).
 - TurnDone (only with phrases): after a phrase, the speaker stayed quiet for the
@@ -46,6 +49,11 @@ class SpeechConfirmed:
 
 
 @dataclass(frozen=True)
+class SpeechInterrupts:
+    at_ms: float
+
+
+@dataclass(frozen=True)
 class TurnEnded:
     pcm16: bytes
     sample_rate: int
@@ -74,7 +82,15 @@ class NoiseIgnored:
     at_ms: float
 
 
-Event = SpeechStarted | SpeechConfirmed | TurnEnded | TurnMayEnd | TurnDone | NoiseIgnored
+Event = (
+    SpeechStarted
+    | SpeechConfirmed
+    | SpeechInterrupts
+    | TurnEnded
+    | TurnMayEnd
+    | TurnDone
+    | NoiseIgnored
+)
 
 
 def _rms(samples: np.ndarray) -> float:
@@ -94,6 +110,8 @@ class TurnDetector:
         vad: VoiceActivityDetector | None = None,
         early_ms: float | None = None,  # hint (TurnMayEnd) after this much quiet
         confirm_ms: float = 300,  # loud audio before a sound counts as speech
+        # Loud audio before speech interrupts what we're playing (None: confirm_ms).
+        interrupt_ms: float | None = None,
         phrase_pause_ms: float | None = None,  # a pause this long ends a phrase...
         phrase_min_ms: float = 1000,  # ...once there's been this much speech
         follow_on_min_ms: float = 150,  # speech right after a phrase: shorter is noise
@@ -119,6 +137,8 @@ class TurnDetector:
         self._turn_min_ms = min_speech_ms  # shorter than this, the current sound is noise
         self._follow_on = False  # the current sound began right after a phrase
         self.confirm_ms = confirm_ms
+        self.interrupt_ms = max(interrupt_ms or confirm_ms, confirm_ms)
+        self._interrupting = False
         self._loud_ms = 0.0  # loud audio in the current turn
         self._confirmed = False
         self.sample_rate, self.frame_ms = sample_rate, frame_ms
@@ -184,7 +204,7 @@ class TurnDetector:
             self._loud_levels = [_rms(samples)]
             self._last_loud_end_ms, self._last_loud_index = self._now_ms, len(self._turn) - 1
             self._hinted = False
-            self._loud_ms, self._confirmed = self.frame_ms, False
+            self._loud_ms, self._confirmed, self._interrupting = self.frame_ms, False, False
             return [SpeechStarted(at_ms=frame_start)]
 
         self._turn.append(frame)
@@ -197,6 +217,9 @@ class TurnDetector:
             if not self._confirmed and self._loud_ms >= self.confirm_ms:
                 self._confirmed = True
                 events.append(SpeechConfirmed(at_ms=self._now_ms))
+            if not self._interrupting and self._loud_ms >= self.interrupt_ms:
+                self._interrupting = True
+                events.append(SpeechInterrupts(at_ms=self._now_ms))
         if events:
             return events
         quiet_ms = self._now_ms - self._last_loud_end_ms

@@ -5,8 +5,9 @@ Outgoing:  speech (any rate) -> resample to 8 kHz -> mu-law -> 20 ms media messa
 
 Twilio echoes each mark back once the audio before it has actually been played,
 so `playing` is true exactly while the caller can still hear our audio. If the
-caller talks over us (0.3 s of real speech, not a click or a breath) while we're
-playing, we send "clear" so Twilio drops the rest (barge-in).
+caller talks over us (the detector's interrupt_ms of real speech, not a click, a
+breath or a short "okay") while we're playing, we send "clear" so Twilio drops the
+rest (barge-in).
 
 Echo guard: a phone's microphone often picks up its own speaker, so our audio
 comes back to us, quieter. While we play (and for a short tail after), sound
@@ -25,7 +26,7 @@ from crossline.audio.resample import StreamingResampler
 from crossline.telephony import twilio
 from crossline.turn.detector import (
     NoiseIgnored,
-    SpeechConfirmed,
+    SpeechInterrupts,
     SpeechStarted,
     TurnDetector,
     TurnDone,
@@ -74,11 +75,11 @@ class PhoneLeg:
         # Sees every 20 ms of this person's audio (8 kHz, after the echo guard) and the
         # turn detector's events for it, before the turn handler does.
         self.audio_tap: Callable[[bytes, list], Awaitable[None]] | None = None
-        # Told when this person really starts talking (0.3 s of speech, not a blip),
-        # e.g. to drop the rest of a reply they're talking over.
+        # Told when this person really talks over us (the detector's interrupt_ms of
+        # speech, not a blip or a short "okay"), e.g. to drop the rest of the reply.
         self.on_interrupt: Callable[[], Awaitable[None]] | None = None
         # Half duplex: the mic is closed while our audio plays and reopened the moment
-        # it ends (no barge-in). Off: talking stops our audio after 0.3 s.
+        # it ends (no barge-in). Off: talking over it long enough stops our audio.
         self.half_duplex = False
         # A streamed reply: open while accepting pieces; streaming once audio has gone
         # out (only then is there something to interrupt or guard against).
@@ -210,7 +211,7 @@ class PhoneLeg:
 
     async def _detected(self, events) -> None:
         for event in events:
-            if isinstance(event, SpeechConfirmed):
+            if isinstance(event, SpeechInterrupts):
                 if self.playing and self.interruptible:
                     await self.clear()
                     self.barge_ins += 1

@@ -140,6 +140,7 @@ def turn_detector(settings: Settings, role: str | None = None) -> TurnDetector:
         sample_rate=PIPELINE_RATE,
         pause_ms=settings.end_of_turn_ms,
         early_ms=settings.early_start_ms or None,
+        interrupt_ms=settings.interrupt_ms,
         phrase_pause_ms=settings.agent_phrase_pause_ms if phrases else None,
         phrase_min_ms=settings.agent_phrase_min_ms,
         first_phrase_pause_ms=settings.agent_first_phrase_pause_ms or None,

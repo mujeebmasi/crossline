@@ -296,3 +296,30 @@ def test_a_slightly_softer_sentence_is_still_a_sentence():
     audio = silence(300) + speech(1000, amplitude=0.2) + silence(700)
     audio += speech(900, amplitude=0.06) + silence(700)  # 10 dB softer
     assert len(turns(run(audio, **QUIET))) == 2
+
+
+# Talking over a reply (call 16): a short "haan" or "okay" must not cut the reply
+# off; only a longer stretch of speech counts as interrupting it.
+def interrupts(events) -> list:
+    from crossline.turn.detector import SpeechInterrupts
+
+    return [e for e in events if isinstance(e, SpeechInterrupts)]
+
+
+def test_by_default_speech_interrupts_as_soon_as_it_is_confirmed():
+    events = run(silence(500) + speech(1500) + silence(1000))
+    [confirm] = confirmed(events)
+    [interrupt] = interrupts(events)
+    assert interrupt.at_ms == confirm.at_ms
+
+
+def test_a_short_word_is_speech_but_not_an_interruption_when_one_needs_a_second():
+    events = run(silence(500) + speech(600) + silence(1000), interrupt_ms=1000)
+    assert len(confirmed(events)) == 1  # still someone talking (the listener waits for it)
+    assert interrupts(events) == []
+
+
+def test_a_second_of_speech_interrupts_once():
+    events = run(silence(500) + speech(2500) + silence(1000), interrupt_ms=1000)
+    [interrupt] = interrupts(events)
+    assert interrupt.at_ms == pytest.approx(500 + 1150, abs=120)  # 1 s loud, plus gaps

@@ -63,6 +63,9 @@ services:
       # A sound 15 dB quieter than the agent's voice is room noise (laptop mics).
       - key: CROSSLINE_AGENT_QUIET_TURN_DB
         value: "15"
+      # Talking over a translation stops it only after 1 s of speech, not a short "okay".
+      - key: CROSSLINE_INTERRUPT_MS
+        value: "1000"
       # The agent's speech streams to Saaras realtime: finished sentences are
       # translated before they stop talking; falls back to REST on any failure.
       - key: CROSSLINE_AGENT_STREAMING_STT

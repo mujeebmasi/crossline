@@ -630,3 +630,11 @@ def test_streaming_speech_to_text_is_made_for_the_agent_only_when_on(monkeypatch
     on = Settings(_env_file=None, agent_streaming_stt=True, stt="sarvam")
     assert agent_stream(on, pipeline) is not None
     assert agent_stream(on.model_copy(update={"stt": "fake"}), pipeline) is None
+
+
+def test_talking_over_a_reply_needs_a_second_of_speech_by_default():
+    # Call 16: a short "okay" over a translation cut it off and dropped the rest.
+    from crossline.app import turn_detector
+
+    assert turn_detector(Settings(_env_file=None)).interrupt_ms == 1000
+    assert turn_detector(Settings(_env_file=None, interrupt_ms=300)).interrupt_ms == 300
