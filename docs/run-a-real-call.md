@@ -1,9 +1,13 @@
 # Run a real call
 
 Run Crossline on your laptop, give it a public address with ngrok, and let
-Twilio send calls to it. Two ways to test:
+Twilio send calls to it. Or skip the laptop: the same server runs on Render
+(see [Deploy](../README.md#deploy)); use its `https://<service>.onrender.com`
+address wherever this guide says `<your-ngrok>`, and open `/health` first to
+wake it. Ways to test:
 
 - **A. One phone (demo):** call your Twilio number and hear your own words translated back.
+- **A2. One phone, called by Crossline:** `POST /bridge/start` with `"demo": true` (step 4A).
 - **B. Two phones (the bridge):** Crossline phones you (the "caller") and a
   friend (the "agent") and translates both ways. Best for testing from India,
   because you don't pay for an international call.
@@ -52,6 +56,11 @@ Copy the `https://...ngrok-free.app` address into `CROSSLINE_PUBLIC_URL` in
 Leave `CROSSLINE_AGENT_NUMBER` empty (so bridge mode is off), restart, and call
 your Twilio number. Speak a Telugu sentence, pause, and you'll hear it in English.
 
+Or let Crossline call you, capped at 2 minutes (needs the bridge settings from 4B):
+```bash
+curl -X POST https://<your-ngrok>/bridge/start   -H "Content-Type: application/json"   -H "X-Crossline-Token: <your admin token>"   -d '{"caller_number": "+91<your number>", "demo": true, "record": true}'
+```
+
 ## 4B. Two-phone bridge
 Fill in all the `CROSSLINE_TWILIO_*` lines, `CROSSLINE_AGENT_NUMBER` (your
 friend) and `CROSSLINE_ADMIN_TOKEN`, then restart. Start a bridged call:
@@ -94,9 +103,25 @@ default Indian line (Vobiz) the transfer to a US Twilio number fails with
 Bolna sends the summary, then transfers the caller to your Twilio number, and
 Crossline rings the agent (phone or browser) with the summary as a briefing.
 
+## 6. Measure a call
+Add `"record": true` to `POST /bridge/start` (or set `CROSSLINE_RECORD_CALLS=true`).
+Twilio records each leg in two channels: what that person said, and what they heard.
+Then, with the call's SID from the Twilio console or the server log:
+```bash
+uv run python scripts/measure_call.py CA0123...
+```
+It prints, for every sentence, the silence before the reply, at Twilio's servers
+(the US network included, the handset's own leg not). On a two-person call, run it
+on both legs: the other leg's listening and talking time is the people's share of
+the wait; the rest is Crossline and the network. The server log adds each stage's
+time and p50/p90 per direction.
+
+**Use a phone or a headset for the agent, not a laptop mic:** room noise on a
+laptop mic once became fake words (call 14).
+
 ## What it costs (roughly)
-- Sarvam: about ₹0.5 per translated sentence.
-- Twilio: calls are paid from trial credit (calls to India cost more per minute than US calls).
+- Sarvam: a few rupees per test call (well under the ₹0.5 a sentence first guessed).
+- Twilio: about $0.054 a minute per Indian phone leg; the browser leg about $0.004 a minute. Recordings are free to download.
 
 ## If something goes wrong
 | Symptom | Likely cause |
