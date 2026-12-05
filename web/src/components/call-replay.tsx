@@ -86,6 +86,7 @@ export function CallReplay() {
             <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs text-neutral-600">hears {listener.lang}</span>
           </div>
           <p
+            key={index}
             lang={caller ? 'en' : 'te'}
             className={`min-h-20 text-xl leading-relaxed transition-opacity duration-300 ${caller ? 'text-te' : 'font-script-te text-en'} ${
               shown === 'heard' ? 'opacity-100' : 'opacity-0'

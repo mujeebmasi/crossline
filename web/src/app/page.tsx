@@ -25,6 +25,13 @@ const STEPS = [
   },
 ];
 
+// The three numbers under the headline, all from call 17 and the call log.
+const HERO_NUMBERS = [
+  { value: '~1 s', label: 'for each sentence to reach the other person' },
+  { value: '~2 s', label: `of the caller's ${ROUND_TRIP.total} s wait per answer is Crossline; the rest is people` },
+  { value: '17', label: 'real phone calls, each one written up' },
+];
+
 const STACK = [
   { name: 'Bolna', logo: '/logos/bolna.svg', text: 'The AI voice agent that talks first, then sends the summary and transfers the call' },
   { name: 'Twilio', logo: '/logos/twilio.svg', text: 'Phone numbers, both call legs, live call audio and the browser Voice SDK' },
@@ -91,6 +98,14 @@ export default function HomePage() {
                 Read the code
               </a>
             </div>
+            <dl className="mt-10 grid grid-cols-3 gap-6 border-t border-neutral-200 pt-6">
+              {HERO_NUMBERS.map((n) => (
+                <div key={n.label} className="flex flex-col-reverse">
+                  <dt className="mt-1 text-xs leading-snug text-neutral-600">{n.label}</dt>
+                  <dd className="font-display text-3xl font-semibold tracking-tight">{n.value}</dd>
+                </div>
+              ))}
+            </dl>
             <p className="mt-6 text-sm text-neutral-600">Ten Indian languages and English, on Sarvam AI speech models and Twilio phone lines.</p>
           </div>
           <CallReplay />
