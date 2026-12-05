@@ -25,34 +25,6 @@ const STEPS = [
   },
 ];
 
-// What's next, in the order it would be done. Mirrors the README's roadmap.
-const FUTURE = [
-  {
-    title: 'Proof the translations are right',
-    text: 'An unscripted call, with a native Telugu speaker scoring every line by hand. Then the same for the seven languages that haven’t been on a call yet.',
-  },
-  {
-    title: 'Patience for hesitant callers',
-    text: 'Confused callers pause to think mid-sentence. Learn each caller’s pauses and wait longer for someone who keeps resuming, or let a small model judge from the words whether a sentence is finished.',
-  },
-  {
-    title: 'A smarter “one moment”',
-    text: 'Say it once per real turn, after the agent has answered, so a caller who stops to think doesn’t hear it twice.',
-  },
-  {
-    title: 'A shorter network path',
-    text: 'About 1.3 s of every wait is network: India → a US Twilio number → a Singapore server → back. Measure a Mumbai server with an Indian number (Exotel, Plivo or Vobiz).',
-  },
-  {
-    title: 'Clause by clause for the caller too',
-    text: 'The agent’s replies already go clause by clause. Doing it for the caller is harder, because most Indian languages put the verb last, so the meaning arrives at the end.',
-  },
-  {
-    title: 'A live transcript for desktop agents',
-    text: 'The English text as a panel inside the tool the agent already uses, Bolna’s console or their CRM, so they can glance back at an order number.',
-  },
-];
-
 const STACK = [
   { name: 'Bolna', logo: '/logos/bolna.svg', text: 'The AI voice agent that talks first, then sends the summary and transfers the call' },
   { name: 'Twilio', logo: '/logos/twilio.svg', text: 'Phone numbers, both call legs, live call audio and the browser Voice SDK' },
@@ -401,25 +373,6 @@ export default function HomePage() {
               </li>
             ))}
           </ol>
-        </section>
-
-        <section className="flex flex-col gap-6">
-          <SectionHead
-            id="next"
-            title="What's next"
-            text="The waits are now mostly people, so the next work isn't speed. It's proof that the translations are right on real voices, and patience for callers who need time."
-          />
-          <ul className="grid gap-x-10 gap-y-6 md:grid-cols-2">
-            {FUTURE.map((f, i) => (
-              <li key={f.title} className="border-t border-neutral-200 pt-4">
-                <p className="font-semibold">
-                  <span className="mr-2 text-brand">{i + 1}</span>
-                  {f.title}
-                </p>
-                <p className="mt-1.5 text-sm leading-relaxed text-neutral-600">{f.text}</p>
-              </li>
-            ))}
-          </ul>
         </section>
 
         <section className="flex flex-col items-start gap-4 border-t border-neutral-200 pt-12">
