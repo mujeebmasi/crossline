@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { END_OF_TURN_MS, ROBOT_CALL } from '@/lib/results';
+import { CALL_17 } from '@/lib/results';
 
-// The hero: robot call 2 played back turn by turn. The speaker talks, goes
+// The hero: call 17 played back turn by turn. The speaker talks, goes
 // quiet, and the bar fills for exactly as long as Crossline took on that turn
 // (grey: the fixed wait to be sure they finished; colour: Crossline working).
 // Then the listener hears the translation.
@@ -32,7 +32,7 @@ export function CallReplay() {
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>('speaking');
 
-  const turn = ROBOT_CALL[index];
+  const turn = CALL_17[index];
   const caller = turn.speaker === 'caller';
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export function CallReplay() {
       if (phase === 'speaking') setPhase('working');
       else if (phase === 'working') setPhase('heard');
       else {
-        setIndex((i) => (i + 1) % ROBOT_CALL.length);
+        setIndex((i) => (i + 1) % CALL_17.length);
         setPhase('speaking');
       }
     }, wait);
@@ -52,7 +52,7 @@ export function CallReplay() {
   const shown: Phase = reducedMotion ? 'heard' : phase;
   const speaker = caller ? { who: 'Caller', lang: 'Telugu' } : { who: 'Support agent', lang: 'English' };
   const listener = caller ? { who: 'Support agent', lang: 'English' } : { who: 'Caller', lang: 'Telugu' };
-  const waitShare = (Math.min(END_OF_TURN_MS, turn.ms) / turn.ms) * 100;
+  const waitShare = (Math.min(turn.endpoint, turn.ms) / turn.ms) * 100;
 
   return (
     <figure className="w-full">
@@ -119,9 +119,9 @@ export function CallReplay() {
         </div>
       </div>
       <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
-        <span>Robot call 2, 2 Dec: real Sarvam models and real timings, played back at real speed.</span>
+        <span>Call 17, 4 Dec: a real phone call, timings from the server log, played at real speed. The caller&rsquo;s Telugu is the script he read.</span>
         <span className="flex gap-1.5" aria-hidden="true">
-          {ROBOT_CALL.map((t, i) => (
+          {CALL_17.map((t, i) => (
             <span
               key={i}
               className={`size-1.5 rounded-full ${i === index ? (t.speaker === 'caller' ? 'bg-te' : 'bg-en') : 'bg-neutral-300'}`}

@@ -8,21 +8,26 @@ export type Turn = {
   said: string;
   heard: string;
   ms: number;
+  // The fixed wait to be sure they finished, part of ms: 500 ms after a whole
+  // turn, 160 to 180 ms when the agent's reply goes clause by clause.
+  endpoint: number;
 };
 
-// Robot call 2 (2 Dec 2026): two simulated phones talking through Crossline
-// with the real Sarvam models. Only Twilio is faked.
-export const ROBOT_CALL: Turn[] = [
-  { speaker: 'caller', said: 'నమస్కారం, నా ఆర్డర్ నాలుగు రోజులుగా రాలేదు.', heard: 'Hello. My order has not arrived for four days.', ms: 752 },
-  { speaker: 'agent', said: 'Sorry about that. Can you tell me your order number?', heard: 'అయ్యో! Sorry. మీ order number చెప్పగలరా?', ms: 1558 },
-  { speaker: 'caller', said: 'నా ఆర్డర్ నంబర్ ఐదు ఆరు ఏడు.', heard: 'My order number is 567.', ms: 751 },
-  { speaker: 'agent', said: 'Thank you. Your order will arrive today by six in the evening.', heard: 'Thank you. మీ order ఈరోజు evening six-కి వస్తుంది.', ms: 1622 },
-  { speaker: 'caller', said: 'సరే, చాలా ధన్యవాదాలు.', heard: 'Okay, thank you very much.', ms: 1142 },
-  { speaker: 'agent', said: "You're welcome. Have a nice day.", heard: 'మీకు స్వాగతం. Day బాగుండాలని కోరుకుంటున్నాను.', ms: 1248 },
+// Call 17 (4 Dec 2026): Mustafa (Telugu, on his phone) and Mujeeb (English, in
+// the browser). Translations and timings from the server log. The caller's
+// Telugu is the script he read: Crossline turns his speech straight into
+// English, so his Telugu words are never written down. For the agent's
+// multi-sentence turns, ms is to the last sentence's translation.
+export const CALL_17: Turn[] = [
+  { speaker: 'caller', said: 'నమస్కారం, నా ఆర్డర్ ఇంకా రాలేదు.', heard: 'Hello, my order has not arrived yet.', ms: 992, endpoint: 500 },
+  { speaker: 'agent', said: 'Sorry about that. Can you tell me your order number?', heard: 'క్షమించండి. మీ ఆర్డర్ నంబర్ చెప్పగలరా?', ms: 305, endpoint: 180 },
+  { speaker: 'caller', said: 'నా ఆర్డర్ నంబర్ ఐదు ఆరు ఏడు.', heard: 'My order number is five six seven.', ms: 928, endpoint: 500 },
+  { speaker: 'agent', said: 'Thank you. I can see order 567. How much did you pay?', heard: 'ధన్యవాదాలు. నేను ఆర్డర్ 567 చూడగలను. మీరు ఎంత చెల్లించారు?', ms: 2260, endpoint: 180 },
+  { speaker: 'caller', said: 'నేను రెండు వందల యాభై రూపాయలు కట్టాను.', heard: 'I paid two hundred and fifty rupees.', ms: 944, endpoint: 500 },
+  { speaker: 'agent', said: "If it's late, we will refund you.", heard: 'ఆలస్యమైతే, మేము మీకు డబ్బు తిరిగి చెల్లిస్తాము.', ms: 1351, endpoint: 180 },
+  { speaker: 'caller', said: 'సరే, చాలా ధన్యవాదాలు.', heard: 'Okay, thank you very much.', ms: 896, endpoint: 500 },
+  { speaker: 'agent', said: "You're welcome.", heard: 'సంతోషం.', ms: 322, endpoint: 160 },
 ];
-
-// The fixed wait before a turn counts as finished.
-export const END_OF_TURN_MS = 500;
 
 // The calls that changed the story, oldest first. Every call is written up in
 // the project notes (real-call-results.md).
