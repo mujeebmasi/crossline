@@ -223,6 +223,11 @@ export default function HomePage() {
             for 3 s, so Crossline now re-sends a translation that takes longer than 1 s. p50 shows the design is fast enough; p90
             shows where it breaks.
           </p>
+          <p className="max-w-2xl text-sm text-neutral-600">
+            The latest call, call 17, after that fix: the caller&rsquo;s sentences reached the agent at p50 0.94 s, p90 0.99 s,
+            the top row. The agent&rsquo;s live replies reached the caller at p50 1.35 s; the slowest, 2.26 s, was a stall that
+            the re-send cut short.
+          </p>
         </section>
 
         <section className="flex flex-col gap-6">
@@ -320,7 +325,7 @@ export default function HomePage() {
         <section className="flex flex-col gap-6">
           <SectionHead
             title="Numbers come through"
-            text="Order numbers, amounts and times matter most on a support call. Each sentence was spoken by a robot voice at phone quality and checked three ways."
+            text="Order numbers, amounts and times matter most on a support call. Each sentence was spoken by a robot voice at phone quality and checked three ways. On call 17, spoken by a real caller, order 567 and 250 rupees came through right too."
           />
           <ul className="grid gap-x-10 sm:grid-cols-2">
             {NUMBERS.map((n) => (
@@ -358,7 +363,7 @@ export default function HomePage() {
         </section>
 
         <section className="flex flex-col gap-6">
-          <SectionHead title="Key test calls" text="Over a dozen real phone calls and several robot calls so far. These are the ones that changed something." />
+          <SectionHead title="Key test calls" text="Seventeen real phone calls and several robot calls. These are the ones that changed something." />
           <ol className="divide-y divide-neutral-200 border-y border-neutral-200">
             {MILESTONES.map((m) => (
               <li key={m.call} className="grid grid-cols-[5rem_4rem_1fr] gap-4 py-3 text-sm">

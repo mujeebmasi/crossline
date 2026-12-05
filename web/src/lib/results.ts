@@ -68,8 +68,8 @@ export const NUMBERS = [
   { telugu: 'సాయంత్రం ఆరున్నరకు డెలివరీ చేయండి.', meaning: 'deliver at 6:30 pm' },
 ];
 
-// The repo on 4 Dec.
-export const PROJECT = { tests: 380, commits: 121, codeLines: 3914, testLines: 4304, handoffSeconds: 5.7 };
+// The repo on 5 Dec.
+export const PROJECT = { tests: 380, commits: 123 };
 
 // Call 17 (4 Dec): the caller's wait for each answer, at his ear (his own phone
 // recording lined up with Twilio's): 7.4 to 9.6 s, median about 8.4 s. Call 14
@@ -92,10 +92,8 @@ export const ROUND_TRIP = {
 export type Latency = { what: string; p50: string; p90: string; basis: string };
 export const LATENCY: Latency[] = [
   { what: 'Caller to agent (call 17)', p50: '0.94 s', p90: '0.99 s (slowest)', basis: 'Server, from the caller going quiet; 5 sentences' },
-  { what: 'Caller to agent, network included (call 12)', p50: '1.36 s', p90: '1.52 s (slowest)', basis: 'Twilio recording, 5 sentences; call 13: 1.28 to 1.36 s' },
   { what: 'Agent to caller, live translation (call 17)', p50: '1.35 s', p90: '2.26 s (slowest)', basis: "Server, from the end of each piece of the agent's reply, translated while they kept talking. The slowest was a Sarvam stall, re-sent after 1 s" },
   { what: 'Agent to caller, stock phrase from the cache (call 17)', p50: '0.32 s', p90: '–', basis: '5 of 12 pieces. They hit the cache because the agent followed a script; free wording hits it less' },
-  { what: 'Agent to caller, before 3 Dec (call 10)', p50: '1.75 s', p90: '3.94 s (slowest)', basis: 'Server, from the agent going quiet; one translation stalled' },
 ];
 
 // Call 10 (3 Dec): the agent's six English sentences and how long the caller
