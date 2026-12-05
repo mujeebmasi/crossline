@@ -67,6 +67,10 @@ services:
       - key: CROSSLINE_INTERRUPT_MS
         value: "1000"
       # A later piece of a caller's turn is held 350 ms; carried on: one sentence.
+      # Shared secret for Bolna's transfer webhook: set it in Render, and put
+      # ?secret=<it> on the webhook address in Bolna.
+      - key: CROSSLINE_BOLNA_WEBHOOK_SECRET
+        sync: false
       - key: CROSSLINE_CALLER_REJOIN_MS
         value: "350"
       # "One moment" to the caller once per turn, when they finish (empty: off).

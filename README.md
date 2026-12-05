@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml/badge.svg)](https://github.com/mujeebmasi/crossline/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
-![Tests: 380](https://img.shields.io/badge/tests-380%20passing-brightgreen)
+![Tests: 382](https://img.shields.io/badge/tests-382%20passing-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A live phone interpreter for the moment an AI voice agent hands a caller to a human.**
@@ -59,7 +59,7 @@ Each figure is the silence before the other person hears the first translated wo
 | Two people, two phones | Both directions on the cloud server (calls 10, 14, 16 and 17) |
 | Languages | **10 Indian languages**: Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia. Telugu tested on real calls; Hindi and Tamil on robot calls |
 | Spoken numbers | **8 of 8** in robot tests; 546 and 567 right on real voices. A sentence with a number, money, a date or a name is never translated early or taken from the cache on a near match |
-| Tests | **380**, all with fake providers: free, no keys, run on every push |
+| Tests | **382**, all with fake providers: free, no keys, run on every push |
 
 ## How a hand-off works
 These steps match the diagram on the [website](https://crossline-jet.vercel.app).
@@ -106,6 +106,7 @@ Each of these came from a real call going wrong:
 - **Marks:** Crossline knows what each person has actually heard.
 - **Hold message and clean hang-ups** when someone doesn't answer.
 - **Twilio webhook signatures** are checked, so nobody can fake a call.
+- **Bolna's webhook needs a shared secret.** Bolna sends it with no signature or custom headers, so the secret goes in the address Bolna calls (`/bolna/pre-transfer?secret=…`, set as `CROSSLINE_BOLNA_WEBHOOK_SECRET`). Without it, anyone who found the address could attach a forged summary to a live call.
 
 ## Inside Crossline
 | Module | Job |
@@ -133,7 +134,7 @@ Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/mujeebmasi/crossline && cd crossline
 uv sync
-uv run pytest                                    # 380 tests with fake providers
+uv run pytest                                    # 382 tests with fake providers
 uv run python scripts/robot_call.py --fake       # two robot phones talk through Crossline
 ```
 
@@ -163,7 +164,7 @@ uv run python scripts/check_providers.py                                        
 - Call 17's cache hits came from a scripted agent; free wording will be slower on those lines.
 - Joining a sentence split by a mid-sentence pause is tested, but hasn't yet happened on a real call.
 - Short runs: p90 figures are the slowest of 3 to 6 sentences.
-- Bolna's pre-transfer webhook isn't authenticated yet; only Twilio's webhooks are verified.
+- Bolna's webhook secret travels in the address, so it can show up in Bolna's request logs. A signed request (an HMAC header) would be better, if Bolna adds one.
 - Short Telugu words with two readings sometimes come out wrong. "ఆరు గంటల లోపు" (by six o'clock) became "within six hours", and on a 4 Dec test "లేదా" (or) was heard as "లేదు" (there is no), turning "Has it reduced, or is the latency still the same?" into "…If there is no latency, it is still the same." Speech goes to English in one Saaras step, so Crossline never sees the Telugu words. Splitting it into two steps would expose them, but adds ~0.7 s to every sentence.
 - 7 of the 10 languages haven't been on a call yet.
 - One server in Singapore, state in memory, on Render's free plan, which sleeps after 15 minutes. The Twilio number is American, so audio goes India → US → Singapore and back.
@@ -171,7 +172,7 @@ uv run python scripts/check_providers.py                                        
 ## Production notes
 - Host in Mumbai, near Sarvam and the callers, with an Indian number.
 - **Redis** for state shared between servers (Bolna's summaries); **Postgres** for companies, agents and call records.
-- A shared secret on Bolna's webhook; secrets in a secrets manager; phone numbers masked in logs.
+- Secrets in a secrets manager; phone numbers masked in logs.
 - Route agents through the company's queue (Twilio TaskRouter or its contact-centre software).
 
 ## Roadmap

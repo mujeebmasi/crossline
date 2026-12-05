@@ -10,7 +10,8 @@ POST /twilio/call-status   Twilio's final status for a call Crossline placed. If
                            that person didn't answer, the other side hears a
                            short message and is hung up.
 POST /bolna/pre-transfer   A transfer summary from the AI agent, used to brief
-                           the human agent.
+                           the human agent. Needs the shared secret (?secret= or
+                           the X-Crossline-Webhook-Secret header) when one is set.
 POST /bridge/start         Crossline phones both people itself (handy for testing
                            from India with a non-Indian Twilio number). Needs the
                            X-Crossline-Token header.
@@ -291,8 +292,21 @@ def create_app(settings: Settings | None = None, twilio_client: TwilioClient | N
         version = os.environ.get("RENDER_GIT_COMMIT", "")[:7] or "dev"
         return {"status": "ok", "bridge_mode": settings.bridge_mode, "version": version}
 
+    if settings.bridge_mode and not settings.bolna_webhook_secret:
+        log.warning(
+            "CROSSLINE_BOLNA_WEBHOOK_SECRET is not set: anyone who finds "
+            "/bolna/pre-transfer can attach a summary to a call"
+        )
+
     @app.post("/bolna/pre-transfer")
     async def pre_transfer(request: Request) -> dict:
+        if settings.bolna_webhook_secret:
+            given = request.headers.get("x-crossline-webhook-secret") or request.query_params.get(
+                "secret", ""
+            )
+            if not _same_secret(given, settings.bolna_webhook_secret):
+                log.warning("bolna pre-transfer refused: missing or wrong secret")
+                raise HTTPException(403, "missing or wrong webhook secret")
         body = await request.json()
         text, caller_number = briefing_from_webhook(body)
         log.info(

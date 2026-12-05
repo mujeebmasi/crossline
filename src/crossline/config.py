@@ -116,6 +116,12 @@ class Settings(BaseSettings):
     # Required in the X-Crossline-Token header to start calls with POST /bridge/start.
     # Leave unset to turn that endpoint off (it places real, paid calls).
     admin_token: str | None = None
+    # Required on POST /bolna/pre-transfer, so nobody can attach a forged summary
+    # to a live call. Bolna sends no custom headers or signature, so it goes in the
+    # webhook address set in Bolna: .../bolna/pre-transfer?secret=<this>
+    # (an X-Crossline-Webhook-Secret header works too). Unset: the webhook is open,
+    # which is only for local testing.
+    bolna_webhook_secret: str | None = None
 
     @property
     def agent_client_identity(self) -> str | None:

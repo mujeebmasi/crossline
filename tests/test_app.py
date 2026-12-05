@@ -384,6 +384,27 @@ def test_early_start_is_on_by_default_and_can_be_turned_off(caplog):
     assert "early start" not in demo_call(early_start_ms=0)
 
 
+def test_the_transfer_webhook_needs_the_shared_secret_when_one_is_set():
+    client, app, _ = bridge_client(bolna_webhook_secret="s3cret")
+    summary = {"reason": "late order", "summary": "Ordered 10 days ago."}
+    assert client.post("/bolna/pre-transfer", json=summary).status_code == 403
+    assert client.post("/bolna/pre-transfer?secret=wrong", json=summary).status_code == 403
+    assert client.post("/bolna/pre-transfer?secret=s3crét", json=summary).status_code == 403
+    client.post("/twilio/voice", data={"From": "+15559999999"})
+    (bridge,) = app.state.bridges.values()
+    assert not bridge.briefing  # a refused summary never reaches the agent
+
+
+def test_the_transfer_webhook_takes_the_secret_in_the_address_or_a_header():
+    client, _, _ = bridge_client(bolna_webhook_secret="s3cret")
+    summary = {"reason": "late order", "summary": "Ordered 10 days ago."}
+    in_address = client.post("/bolna/pre-transfer?secret=s3cret", json=summary)
+    in_header = client.post(
+        "/bolna/pre-transfer", json=summary, headers={"X-Crossline-Webhook-Secret": "s3cret"}
+    )
+    assert in_address.json() == in_header.json() == {"stored": True}
+
+
 def test_a_call_starts_in_the_language_of_bolnas_summary():
     client, app, _ = bridge_client(detect_caller_language=True)
     client.post(
